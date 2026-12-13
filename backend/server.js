@@ -760,12 +760,12 @@ async function ensureAdmin() {
     process.exit(1);
   }
 }
+app.get("/", (req, res) => {
+  res.status(200).send("Teacher API is running!");
+});
 
 ensureAdmin().then(() => {
   app.listen(PORT, () => console.log(`DBA API running on http://localhost:${PORT}`));
 });
 
 process.on("SIGTERM", () => pool.end().finally(() => process.exit(0)));
-app.get("/", (req, res) => {
-  res.send("Teacher API is running successfully!");
-});
