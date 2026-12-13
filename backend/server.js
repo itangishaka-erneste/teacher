@@ -4,6 +4,15 @@
  *
  * Install:  npm i express cors helmet dotenv pg bcryptjs jsonwebtoken express-rate-limit
  * Run:      node server.js
+ *
+ * .env:
+ *   DATABASE_URL=postgresql://...neon.tech/neondb?sslmode=require
+ *   JWT_SECRET=a-long-random-string
+ *   ADMIN_USERNAME=admin
+ *   ADMIN_PASSWORD="choose-a-strong-password"   (quote it if it contains #)
+ *   RESET_ADMIN=false                           (set true once to force-reset the admin password)
+ *   CLIENT_ORIGIN=https://your-frontend.vercel.app,http://localhost:5173   (use * to allow all)
+ *   PORT=5000
  */
 require("dotenv").config();
 
@@ -16,21 +25,21 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { Pool, types } = require("pg");
 
-// ---------- pg type parsing: numbers as numbers, dates as 'YYYY-MM-DD' ----------
+// ---------- pg type parsing ----------
 types.setTypeParser(20, (v) => Number(v)); // BIGINT
 types.setTypeParser(1700, (v) => parseFloat(v)); // NUMERIC
-types.setTypeParser(1082, (v) => v); // DATE
+types.setTypeParser(1082, (v) => v); // DATE as 'YYYY-MM-DD'
 
 // ---------- config ----------
 const {
   DATABASE_URL,
   JWT_SECRET,
   JWT_EXPIRES_IN = "8h",
-  PORT = 5000,
   CLIENT_ORIGIN = "http://localhost:5173",
   ADMIN_USERNAME = "admin",
   ADMIN_PASSWORD,
 } = process.env;
+const PORT = Number(process.env.PORT) || 5000;
 
 if (!DATABASE_URL || !JWT_SECRET) {
   console.error("Missing DATABASE_URL or JWT_SECRET in .env");
@@ -48,7 +57,7 @@ const pool = new Pool({
   connectionString: DATABASE_URL,
   ssl: { rejectUnauthorized: false },
   max: 10,
-  connectionTimeoutMillis: 15000,
+  connectionTimeoutMillis: 20000,
   idleTimeoutMillis: 30000,
 });
 pool.on("error", (e) => console.error("Unexpected pool error:", e.message));
@@ -60,8 +69,7 @@ class HttpError extends Error {
     this.status = status;
   }
 }
-const h = (fn) => (req, res, next) =>
-  Promise.resolve(fn(req, res, next)).catch(next);
+const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 async function tx(fn) {
   const c = await pool.connect();
@@ -85,18 +93,14 @@ async function tx(fn) {
 const text = (v, max = 200) => String(v ?? "").trim().slice(0, max);
 const int = (v, name, { min = 0, max = 2147483647 } = {}) => {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < min || n > max)
-    throw new HttpError(400, `${name} is invalid.`);
+  if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${name} is invalid.`);
   return n;
 };
 const isMonth = (s) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(s || ""));
-const isDate = (s) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(s));
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(s));
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const randomPassword = () => String(crypto.randomInt(100000, 1000000));
-
-const sign = (payload) =>
-  jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+const sign = (payload) => jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 
 const auth =
   (...roles) =>
@@ -114,7 +118,7 @@ const auth =
     next();
   };
 
-// ---------- row mappers (snake_case -> camelCase used by the frontend) ----------
+// ---------- row mappers ----------
 const MEMBER_COLS = `id, registration_number, full_name, phone, email, national_id,
   umugabane, ubwizigame, adherence_month, registered, address, next_of_kin`;
 
@@ -180,17 +184,14 @@ const mapExpense = (r) => ({
   recordedBy: r.recorded_by || "",
 });
 
-// ---------- loan capacity (12 months of normal savings minus principal owed) ----------
+// ---------- loan capacity ----------
 async function loanCapacity(c, memberId) {
   const { rows } = await c.query(
     "SELECT umugabane, ubwizigame FROM members WHERE id = $1 FOR UPDATE",
     [memberId]
   );
   if (!rows[0]) throw new HttpError(404, "Member not found.");
-  const limit =
-    (rows[0].umugabane * UMUGABANE_VALUE +
-      rows[0].ubwizigame * UBWIZIGAME_VALUE) *
-    12;
+  const limit = (rows[0].umugabane * UMUGABANE_VALUE + rows[0].ubwizigame * UBWIZIGAME_VALUE) * 12;
   const bal = await c.query(
     `SELECT COALESCE(SUM(l.principal - COALESCE(p.paid, 0)), 0) AS balance
        FROM loans l
@@ -218,18 +219,118 @@ async function createLoan(c, { memberId, principal, months, purpose, bankName, b
   return mapLoan(rows[0]);
 }
 
+// ---------- schema (safe to run every start; skips tables that exist) ----------
+const SCHEMA_SQL = `
+CREATE SEQUENCE IF NOT EXISTS member_reg_seq START 1;
+
+CREATE TABLE IF NOT EXISTS admin_users (
+  id SERIAL PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'Administrator'
+);
+
+CREATE TABLE IF NOT EXISTS members (
+  id SERIAL PRIMARY KEY,
+  registration_number TEXT NOT NULL UNIQUE
+    DEFAULT ('DBA' || lpad(nextval('member_reg_seq')::text, 3, '0')),
+  full_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT DEFAULT '',
+  national_id TEXT DEFAULT '',
+  umugabane INTEGER NOT NULL DEFAULT 1,
+  ubwizigame INTEGER NOT NULL DEFAULT 0,
+  password_hash TEXT NOT NULL,
+  adherence_month TEXT,
+  registered DATE,
+  passport_photo TEXT,
+  address JSONB DEFAULT '{}'::jsonb,
+  next_of_kin JSONB DEFAULT '{}'::jsonb,
+  CONSTRAINT members_phone_key UNIQUE (phone)
+);
+
+CREATE TABLE IF NOT EXISTS savings (
+  id SERIAL PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  payment_date DATE NOT NULL,
+  umugabane INTEGER NOT NULL DEFAULT 1,
+  ubwizigame INTEGER NOT NULL DEFAULT 0,
+  normal_saving BIGINT NOT NULL DEFAULT 0,
+  penalty BIGINT NOT NULL DEFAULT 0,
+  total_received BIGINT NOT NULL DEFAULT 0,
+  CONSTRAINT savings_member_month_key UNIQUE (member_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS ingoboka (
+  id SERIAL PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  payment_date DATE NOT NULL,
+  amount BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS loans (
+  id SERIAL PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  principal BIGINT NOT NULL,
+  months INTEGER NOT NULL DEFAULT 6,
+  rate NUMERIC(6,4) NOT NULL DEFAULT 0.02,
+  purpose TEXT DEFAULT '',
+  bank_name TEXT DEFAULT '',
+  bank_account TEXT DEFAULT '',
+  application_date DATE,
+  approved_date DATE,
+  status TEXT NOT NULL DEFAULT 'PENDING'
+);
+
+CREATE TABLE IF NOT EXISTS repayments (
+  id SERIAL PRIMARY KEY,
+  loan_id INTEGER NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+  principal_paid BIGINT NOT NULL DEFAULT 0,
+  interest_paid BIGINT NOT NULL DEFAULT 0,
+  payment_date DATE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  amount BIGINT NOT NULL,
+  expense_date DATE NOT NULL,
+  description TEXT DEFAULT '',
+  recorded_by TEXT DEFAULT ''
+);
+`;
+
+// keep the DBA001 numbering sequence in step with the members table
+async function syncRegSeq(c) {
+  const exists = await c.query("SELECT to_regclass('member_reg_seq') AS s");
+  if (!exists.rows[0].s) return;
+  await c.query(
+    `SELECT setval('member_reg_seq',
+       COALESCE((SELECT MAX(NULLIF(regexp_replace(registration_number, '\\D', '', 'g'), '')::int) FROM members), 0) + 1,
+       false)`
+  );
+}
+
 // ---------- app ----------
 const app = express();
 app.set("trust proxy", 1);
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
-const origins = CLIENT_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean);
+const origins = CLIENT_ORIGIN.split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+const isLocalOrigin = (o) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 app.use(
   cors({
-    origin: (origin, cb) =>
-      !origin || origins.includes(origin)
-        ? cb(null, true)
-        : cb(new HttpError(403, "Origin not allowed.")),
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true);
+      const clean = origin.replace(/\/+$/, "");
+      if (origins.includes("*") || origins.includes(clean) || isLocalOrigin(clean)) return cb(null, true);
+      console.warn(`CORS blocked origin: ${origin} (add it to CLIENT_ORIGIN)`);
+      return cb(null, false);
+    },
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 app.use(express.json({ limit: "25mb" }));
@@ -242,7 +343,12 @@ const authLimiter = rateLimit({
   message: { error: "Too many attempts. Please wait a few minutes and try again." },
 });
 
-app.get("/api/health", h(async (req, res) => {
+app.get("/", (req, res) => res.status(200).send("DBA Tontine API is running."));
+
+// All routes live on one router mounted at /api AND at / so both URL styles work.
+const r = express.Router();
+
+r.get("/health", h(async (req, res) => {
   await pool.query("SELECT 1");
   res.json({ ok: true, time: new Date().toISOString() });
 }));
@@ -250,7 +356,7 @@ app.get("/api/health", h(async (req, res) => {
 // =====================================================
 // AUTH
 // =====================================================
-app.post("/api/auth/login", authLimiter, h(async (req, res) => {
+r.post("/auth/login", authLimiter, h(async (req, res) => {
   const role = req.body.role === "Member" ? "Member" : "Administrator";
   const id = text(req.body.id, 80);
   const password = String(req.body.password || "");
@@ -272,20 +378,16 @@ app.post("/api/auth/login", authLimiter, h(async (req, res) => {
   }
 
   const { rows } = await pool.query(
-    "SELECT id, full_name, password_hash FROM members WHERE LOWER(registration_number) = LOWER($1) OR phone = $1",
+    "SELECT id, full_name, password_hash FROM members WHERE LOWER(registration_number) = LOWER($1::text) OR phone = $1::text",
     [id]
   );
   const m = rows[0];
   if (!m || !(await bcrypt.compare(password, m.password_hash)))
     throw new HttpError(401, "Invalid Member ID / phone or password.");
-  res.json({
-    token: sign({ role: "Member", sub: m.id }),
-    role: "Member",
-    name: m.full_name,
-  });
+  res.json({ token: sign({ role: "Member", sub: m.id }), role: "Member", name: m.full_name });
 }));
 
-app.post("/api/auth/register", authLimiter, h(async (req, res) => {
+r.post("/auth/register", authLimiter, h(async (req, res) => {
   const fullName = text(req.body.fullName, 120);
   const phone = text(req.body.phone, 30);
   const password = String(req.body.password || "");
@@ -316,9 +418,9 @@ app.post("/api/auth/register", authLimiter, h(async (req, res) => {
 }));
 
 // =====================================================
-// BOOTSTRAP: everything the logged-in user may see
+// BOOTSTRAP
 // =====================================================
-app.get("/api/bootstrap", auth(), h(async (req, res) => {
+r.get("/bootstrap", auth(), h(async (req, res) => {
   if (req.user.role === "Administrator") {
     const [admins, members, savings, ing, loans, reps, exps] = await Promise.all([
       pool.query("SELECT id, username, role FROM admin_users ORDER BY id"),
@@ -335,7 +437,7 @@ app.get("/api/bootstrap", auth(), h(async (req, res) => {
       user: { role: "Administrator", username: me.username },
       data: {
         adminUsers: admins.rows.map((a) => ({ id: a.id, username: a.username, role: a.role })),
-        members: members.rows.map((r) => mapMember(r)),
+        members: members.rows.map((x) => mapMember(x)),
         savings: savings.rows.map(mapSaving),
         ingoboka: ing.rows.map(mapIngoboka),
         loans: loans.rows.map(mapLoan),
@@ -346,18 +448,15 @@ app.get("/api/bootstrap", auth(), h(async (req, res) => {
   }
 
   const mid = req.user.sub;
-  const me = await pool.query(
-    `SELECT ${MEMBER_COLS}, passport_photo FROM members WHERE id = $1`,
-    [mid]
-  );
+  const me = await pool.query(`SELECT ${MEMBER_COLS}, passport_photo FROM members WHERE id = $1`, [mid]);
   if (!me.rows[0]) throw new HttpError(401, "Account no longer exists.");
   const [savings, ing, loans, reps] = await Promise.all([
     pool.query("SELECT * FROM savings WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
     pool.query("SELECT * FROM ingoboka WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
     pool.query("SELECT * FROM loans WHERE member_id = $1 ORDER BY id DESC", [mid]),
     pool.query(
-      `SELECT r.* FROM repayments r JOIN loans l ON l.id = r.loan_id
-        WHERE l.member_id = $1 ORDER BY r.payment_date DESC, r.id DESC`,
+      `SELECT rp.* FROM repayments rp JOIN loans l ON l.id = rp.loan_id
+        WHERE l.member_id = $1 ORDER BY rp.payment_date DESC, rp.id DESC`,
       [mid]
     ),
   ]);
@@ -379,7 +478,7 @@ app.get("/api/bootstrap", auth(), h(async (req, res) => {
 // =====================================================
 // ADMIN: MEMBERS
 // =====================================================
-app.post("/api/members", auth("Administrator"), h(async (req, res) => {
+r.post("/members", auth("Administrator"), h(async (req, res) => {
   const fullName = text(req.body.fullName, 120);
   const phone = text(req.body.phone, 30);
   if (!fullName || !phone) throw new HttpError(400, "Full name and phone number are required.");
@@ -389,18 +488,15 @@ app.post("/api/members", auth("Administrator"), h(async (req, res) => {
   const password = given || randomPassword();
 
   const { rows } = await pool.query(
-    `INSERT INTO members (full_name, phone, email, ubwizigame, password_hash, adherence_month, registered)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${MEMBER_COLS}`,
-    [fullName, phone, text(req.body.email, 120), ubwizigame, await bcrypt.hash(password, 10),
-     todayStr().slice(0, 7), todayStr()]
+    `INSERT INTO members (full_name, phone, email, national_id, ubwizigame, password_hash, adherence_month, registered)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${MEMBER_COLS}`,
+    [fullName, phone, text(req.body.email, 120), text(req.body.nationalId, 30), ubwizigame,
+     await bcrypt.hash(password, 10), todayStr().slice(0, 7), todayStr()]
   );
-  res.status(201).json({
-    member: mapMember(rows[0]),
-    generatedPassword: given ? null : password,
-  });
+  res.status(201).json({ member: mapMember(rows[0]), generatedPassword: given ? null : password });
 }));
 
-app.put("/api/members/:id", auth("Administrator"), h(async (req, res) => {
+r.put("/members/:id", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Member", { min: 1 });
   const ubwizigame = int(req.body.ubwizigame ?? 0, "Ubwizigame", { min: 0, max: 10 });
   const { rows } = await pool.query(
@@ -408,44 +504,44 @@ app.put("/api/members/:id", auth("Administrator"), h(async (req, res) => {
         full_name = COALESCE(NULLIF($1,''), full_name),
         phone     = COALESCE(NULLIF($2,''), phone),
         email     = $3,
-        ubwizigame = $4
-      WHERE id = $5 RETURNING ${MEMBER_COLS}`,
-    [text(req.body.fullName, 120), text(req.body.phone, 30), text(req.body.email, 120), ubwizigame, id]
+        national_id = COALESCE(NULLIF($4,''), national_id),
+        ubwizigame = $5
+      WHERE id = $6 RETURNING ${MEMBER_COLS}`,
+    [text(req.body.fullName, 120), text(req.body.phone, 30), text(req.body.email, 120),
+     text(req.body.nationalId, 30), ubwizigame, id]
   );
   if (!rows[0]) throw new HttpError(404, "Member not found.");
   res.json({ member: mapMember(rows[0]) });
 }));
 
-app.delete("/api/members/:id", auth("Administrator"), h(async (req, res) => {
+r.delete("/members/:id", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Member", { min: 1 });
-  const r = await pool.query("DELETE FROM members WHERE id = $1", [id]);
-  if (!r.rowCount) throw new HttpError(404, "Member not found.");
+  const del = await pool.query("DELETE FROM members WHERE id = $1", [id]);
+  if (!del.rowCount) throw new HttpError(404, "Member not found.");
   res.json({ ok: true });
 }));
 
-app.post("/api/members/:id/reset-password", auth("Administrator"), h(async (req, res) => {
+r.post("/members/:id/reset-password", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Member", { min: 1 });
   const password = randomPassword();
-  const r = await pool.query("UPDATE members SET password_hash = $1 WHERE id = $2", [
+  const up = await pool.query("UPDATE members SET password_hash = $1 WHERE id = $2", [
     await bcrypt.hash(password, 10),
     id,
   ]);
-  if (!r.rowCount) throw new HttpError(404, "Member not found.");
+  if (!up.rowCount) throw new HttpError(404, "Member not found.");
   res.json({ password });
 }));
 
 // =====================================================
 // ADMIN: SAVINGS & INGOBOKA
 // =====================================================
-app.post("/api/savings", auth("Administrator"), h(async (req, res) => {
+r.post("/savings", auth("Administrator"), h(async (req, res) => {
   const memberId = int(req.body.memberId, "Member", { min: 1 });
   const { month, paymentDate } = req.body;
   if (!isMonth(month)) throw new HttpError(400, "Payment month is invalid.");
   if (!isDate(paymentDate)) throw new HttpError(400, "Payment date is invalid.");
 
-  const m = (await pool.query(
-    "SELECT id, umugabane, ubwizigame FROM members WHERE id = $1", [memberId]
-  )).rows[0];
+  const m = (await pool.query("SELECT id, umugabane, ubwizigame FROM members WHERE id = $1", [memberId])).rows[0];
   if (!m) throw new HttpError(404, "Member not found.");
 
   const normal = m.umugabane * UMUGABANE_VALUE + m.ubwizigame * UBWIZIGAME_VALUE;
@@ -460,7 +556,7 @@ app.post("/api/savings", auth("Administrator"), h(async (req, res) => {
   res.status(201).json({ saving: mapSaving(rows[0]) });
 }));
 
-app.post("/api/ingoboka", auth("Administrator"), h(async (req, res) => {
+r.post("/ingoboka", auth("Administrator"), h(async (req, res) => {
   const memberId = int(req.body.memberId, "Member", { min: 1 });
   const amount = int(req.body.amount, "Amount", { min: 0 });
   if (amount < INGOBOKA_MIN) throw new HttpError(400, "Ingoboka amount cannot be less than 2,000 RWF.");
@@ -476,7 +572,7 @@ app.post("/api/ingoboka", auth("Administrator"), h(async (req, res) => {
 // =====================================================
 // LOANS & REPAYMENTS
 // =====================================================
-app.post("/api/loans", auth("Administrator"), h(async (req, res) => {
+r.post("/loans", auth("Administrator"), h(async (req, res) => {
   const memberId = int(req.body.memberId, "Member", { min: 1 });
   const principal = int(req.body.principal, "Loan amount", { min: 1 });
   const months = int(req.body.months || 1, "Loan period", { min: 1, max: 120 });
@@ -486,7 +582,7 @@ app.post("/api/loans", auth("Administrator"), h(async (req, res) => {
   res.status(201).json({ loan });
 }));
 
-app.post("/api/loans/:id/approve", auth("Administrator"), h(async (req, res) => {
+r.post("/loans/:id/approve", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Loan", { min: 1 });
   const loan = await tx(async (c) => {
     const l = (await c.query("SELECT * FROM loans WHERE id = $1 FOR UPDATE", [id])).rows[0];
@@ -504,17 +600,17 @@ app.post("/api/loans/:id/approve", auth("Administrator"), h(async (req, res) => 
   res.json({ loan });
 }));
 
-app.post("/api/loans/:id/reject", auth("Administrator"), h(async (req, res) => {
+r.post("/loans/:id/reject", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Loan", { min: 1 });
-  const r = await pool.query(
+  const up = await pool.query(
     "UPDATE loans SET status = 'REJECTED' WHERE id = $1 AND status = 'PENDING' RETURNING *",
     [id]
   );
-  if (!r.rows[0]) throw new HttpError(400, "Only pending loans can be rejected.");
-  res.json({ loan: mapLoan(r.rows[0]) });
+  if (!up.rows[0]) throw new HttpError(400, "Only pending loans can be rejected.");
+  res.json({ loan: mapLoan(up.rows[0]) });
 }));
 
-app.post("/api/repayments", auth("Administrator"), h(async (req, res) => {
+r.post("/repayments", auth("Administrator"), h(async (req, res) => {
   const loanId = int(req.body.loanId, "Loan", { min: 1 });
   const principalPaid = int(req.body.principalPaid || 0, "Capital amount", { min: 0 });
   const interestPaid = int(req.body.interestPaid || 0, "Interest amount", { min: 0 });
@@ -547,7 +643,7 @@ app.post("/api/repayments", auth("Administrator"), h(async (req, res) => {
 // =====================================================
 // EXPENSES
 // =====================================================
-app.post("/api/expenses", auth("Administrator"), h(async (req, res) => {
+r.post("/expenses", auth("Administrator"), h(async (req, res) => {
   const amount = int(req.body.amount, "Amount", { min: 1 });
   const category = text(req.body.category, 60);
   if (!category) throw new HttpError(400, "Choose an expense category.");
@@ -555,12 +651,12 @@ app.post("/api/expenses", auth("Administrator"), h(async (req, res) => {
   const { rows } = await pool.query(
     `INSERT INTO expenses (category, amount, expense_date, description, recorded_by)
      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [category, amount, req.body.date, text(req.body.description, 500), req.user.username]
+    [category, amount, req.body.date, text(req.body.description, 500), req.user.username || ""]
   );
   res.status(201).json({ expense: mapExpense(rows[0]) });
 }));
 
-app.delete("/api/expenses/:id", auth("Administrator"), h(async (req, res) => {
+r.delete("/expenses/:id", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Expense", { min: 1 });
   await pool.query("DELETE FROM expenses WHERE id = $1", [id]);
   res.json({ ok: true });
@@ -569,7 +665,7 @@ app.delete("/api/expenses/:id", auth("Administrator"), h(async (req, res) => {
 // =====================================================
 // ADMIN: ACCOUNT, BACKUP, RESTORE, RESET
 // =====================================================
-app.post("/api/admin/password", auth("Administrator"), h(async (req, res) => {
+r.post("/admin/password", auth("Administrator"), h(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (String(newPassword || "").length < 8)
     throw new HttpError(400, "New password must be at least 8 characters.");
@@ -584,8 +680,8 @@ app.post("/api/admin/password", auth("Administrator"), h(async (req, res) => {
 }));
 
 const BACKUP_TABLES = {
-  members: ["id", "full_name", "phone", "email", "national_id", "umugabane", "ubwizigame",
-    "password_hash", "adherence_month", "registered", "passport_photo", "address", "next_of_kin"],
+  members: ["id", "registration_number", "full_name", "phone", "email", "national_id", "umugabane",
+    "ubwizigame", "password_hash", "adherence_month", "registered", "passport_photo", "address", "next_of_kin"],
   savings: ["id", "member_id", "month", "payment_date", "umugabane", "ubwizigame",
     "normal_saving", "penalty", "total_received"],
   ingoboka: ["id", "member_id", "month", "payment_date", "amount"],
@@ -597,16 +693,16 @@ const BACKUP_TABLES = {
 const JSON_COLS = new Set(["address", "next_of_kin"]);
 const TABLE_ORDER = ["members", "savings", "ingoboka", "loans", "repayments", "expenses"];
 
-app.get("/api/admin/backup", auth("Administrator"), h(async (req, res) => {
+r.get("/admin/backup", auth("Administrator"), h(async (req, res) => {
   const tables = {};
   for (const t of TABLE_ORDER) {
-    const r = await pool.query(`SELECT ${BACKUP_TABLES[t].join(", ")} FROM ${t} ORDER BY id`);
-    tables[t] = r.rows;
+    const out = await pool.query(`SELECT ${BACKUP_TABLES[t].join(", ")} FROM ${t} ORDER BY id`);
+    tables[t] = out.rows;
   }
-  res.json({ app: "dba-tontine", version: 1, exportedAt: new Date().toISOString(), tables });
+  res.json({ app: "dba-tontine", version: 2, exportedAt: new Date().toISOString(), tables });
 }));
 
-app.post("/api/admin/restore", auth("Administrator"), h(async (req, res) => {
+r.post("/admin/restore", auth("Administrator"), h(async (req, res) => {
   const b = req.body;
   if (!b || b.app !== "dba-tontine" || !b.tables)
     throw new HttpError(400, "This is not a valid DBA backup file.");
@@ -616,8 +712,12 @@ app.post("/api/admin/restore", auth("Administrator"), h(async (req, res) => {
   try {
     await tx(async (c) => {
       await c.query(`TRUNCATE ${TABLE_ORDER.join(", ")} RESTART IDENTITY CASCADE`);
+      await syncRegSeq(c);
       for (const t of TABLE_ORDER) {
-        const cols = BACKUP_TABLES[t];
+        // older backups have no registration_number: let the database generate it
+        const cols = BACKUP_TABLES[t].filter(
+          (col) => !(t === "members" && col === "registration_number" && !b.tables[t].every((row) => row.registration_number))
+        );
         const sql = `INSERT INTO ${t} (${cols.join(", ")}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(", ")})`;
         for (const row of b.tables[t]) {
           await c.query(
@@ -632,6 +732,7 @@ app.post("/api/admin/restore", auth("Administrator"), h(async (req, res) => {
           `SELECT setval(pg_get_serial_sequence('${t}', 'id'), COALESCE((SELECT MAX(id) FROM ${t}), 0) + 1, false)`
         );
       }
+      await syncRegSeq(c);
     });
   } catch (e) {
     if (e instanceof HttpError) throw e;
@@ -640,15 +741,18 @@ app.post("/api/admin/restore", auth("Administrator"), h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-app.post("/api/admin/reset", auth("Administrator"), h(async (req, res) => {
-  await pool.query(`TRUNCATE ${TABLE_ORDER.join(", ")} RESTART IDENTITY CASCADE`);
+r.post("/admin/reset", auth("Administrator"), h(async (req, res) => {
+  await tx(async (c) => {
+    await c.query(`TRUNCATE ${TABLE_ORDER.join(", ")} RESTART IDENTITY CASCADE`);
+    await syncRegSeq(c);
+  });
   res.json({ ok: true });
 }));
 
 // =====================================================
 // MEMBER SELF-SERVICE
 // =====================================================
-app.put("/api/member/profile", auth("Member"), h(async (req, res) => {
+r.put("/member/profile", auth("Member"), h(async (req, res) => {
   const b = req.body;
   const addr = b.address || {};
   const kin = b.nextOfKin || {};
@@ -682,10 +786,11 @@ app.put("/api/member/profile", auth("Member"), h(async (req, res) => {
     [text(b.fullName, 120), text(b.phone, 30), text(b.email, 120), text(b.nationalId, 30),
      month, photo, JSON.stringify(cleanAddr), JSON.stringify(cleanKin), req.user.sub]
   );
+  if (!rows[0]) throw new HttpError(404, "Member not found.");
   res.json({ member: mapMember(rows[0]) });
 }));
 
-app.post("/api/member/password", auth("Member"), h(async (req, res) => {
+r.post("/member/password", auth("Member"), h(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (String(newPassword || "").length < 6)
     throw new HttpError(400, "Password must be at least 6 characters.");
@@ -699,7 +804,7 @@ app.post("/api/member/password", auth("Member"), h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-app.post("/api/member/loans", auth("Member"), h(async (req, res) => {
+r.post("/member/loans", auth("Member"), h(async (req, res) => {
   const principal = int(req.body.amount, "Loan amount", { min: 1 });
   const months = int(req.body.months || 6, "Loan period", { min: 1, max: 120 });
   const bankName = text(req.body.bankName, 80);
@@ -714,30 +819,21 @@ app.post("/api/member/loans", auth("Member"), h(async (req, res) => {
   res.status(201).json({ loan });
 }));
 
+app.use("/api", r);
+app.use("/", r);
+
 // =====================================================
 // 404 + ERROR HANDLING
 // =====================================================
-// Root route
-app.get("/", (req, res) => {
-  res.status(200).send("Teacher API is running!");
-});
-
-// 404 handler
 app.use((req, res) =>
-  res.status(404).json({ error: "Route not found." })
+  res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` })
 );
 
-// Error handler
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  if (err instanceof HttpError)
-    return res.status(err.status).json({ error: err.message });
-
-  if (err.type === "entity.too.large")
-    return res.status(413).json({ error: "Upload is too large." });
-
-  if (err.type === "entity.parse.failed")
-    return res.status(400).json({ error: "Invalid JSON body." });
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err.type === "entity.too.large") return res.status(413).json({ error: "Upload is too large." });
+  if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON body." });
 
   if (err.code === "23505") {
     const msg =
@@ -746,48 +842,72 @@ app.use((err, req, res, next) => {
         : err.constraint === "savings_member_month_key"
         ? "Savings for this member and month are already recorded."
         : "This record already exists.";
-
     return res.status(409).json({ error: msg });
   }
-
-  if (err.code === "23503")
-    return res.status(400).json({
-      error: "A related record was not found."
-    });
+  if (err.code === "23503") return res.status(400).json({ error: "A related record was not found." });
 
   console.error(err);
-  res.status(500).json({
-    error: "Server error. Please try again."
-  });
+  res.status(500).json({ error: "Server error. Please try again." });
 });
+
 // =====================================================
 // START
 // =====================================================
-async function ensureAdmin() {
+async function prepareDatabase(attempt = 1) {
   try {
+    await pool.query(SCHEMA_SQL);
+
+    const adminUser = String(ADMIN_USERNAME || "admin").trim();
+    const adminPass = String(ADMIN_PASSWORD || "").trim();
+    const forceReset = String(process.env.RESET_ADMIN || "").trim().toLowerCase() === "true";
+
     const { rows } = await pool.query("SELECT COUNT(*)::int AS n FROM admin_users");
-    if (rows[0].n === 0) {
-      if (!ADMIN_PASSWORD) {
-        console.warn("No admin exists and ADMIN_PASSWORD is not set in .env - set it and restart.");
-        return;
-      }
-      await pool.query(
-        "INSERT INTO admin_users (username, password_hash, role) VALUES ($1,$2,'Administrator')",
-        [ADMIN_USERNAME, await bcrypt.hash(ADMIN_PASSWORD, 10)]
+
+    if (adminPass && (rows[0].n === 0 || forceReset)) {
+      const hash = await bcrypt.hash(adminPass, 10);
+      const upd = await pool.query(
+        "UPDATE admin_users SET password_hash = $1 WHERE LOWER(username) = LOWER($2)",
+        [hash, adminUser]
       );
-      console.log(`Administrator "${ADMIN_USERNAME}" created.`);
+      if (upd.rowCount === 0) {
+        await pool.query(
+          "INSERT INTO admin_users (username, password_hash, role) VALUES ($1,$2,'Administrator')",
+          [adminUser, hash]
+        );
+        console.log(`Administrator "${adminUser}" created.`);
+      } else {
+        console.log(`Administrator "${adminUser}" password reset from environment.`);
+      }
+    } else if (rows[0].n === 0) {
+      console.warn("No admin exists and ADMIN_PASSWORD is not set - set it and restart.");
     }
+
+    const list = await pool.query("SELECT username FROM admin_users ORDER BY id");
+    console.log("Admin usernames in database:", list.rows.map((x) => x.username).join(", ") || "(none)");
+    console.log("Database ready.");
   } catch (e) {
-    console.error("Database check failed. Did you run the SQL schema in Neon?\n", e.message);
-    process.exit(1);
+    console.error(`Database check failed (attempt ${attempt}): ${e.message}`);
+    if (attempt < 5) setTimeout(() => prepareDatabase(attempt + 1), 5000 * attempt);
   }
 }
-app.get("/", (req, res) => {
-  res.status(200).send("Teacher API is running!");
+
+const server = app.listen(PORT, "0.0.0.0", () => {
+  console.log(`DBA API running on http://localhost:${PORT}  (routes work at /api/... and /...)`);
+  prepareDatabase();
 });
 
-ensureAdmin().then(() => {
-  app.listen(PORT, () => console.log(`DBA API running on http://localhost:${PORT}`));
+server.on("error", (e) => {
+  if (e.code === "EADDRINUSE") {
+    console.error(
+      `Port ${PORT} is already in use. Stop the other process or set PORT=5001 in .env ` +
+        `(then set VITE_API_URL=http://localhost:5001/api in the frontend).`
+    );
+  } else {
+    console.error("Server error:", e);
+  }
+  process.exit(1);
 });
 
-process.on("SIGTERM", () => pool.end().finally(() => process.exit(0)));
+const shutdown = () => server.close(() => pool.end().finally(() => process.exit(0)));
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
