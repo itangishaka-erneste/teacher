@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Users, Wallet, HeartHandshake, Banknote, Receipt, FileBarChart2, Database, ShieldCheck,
   LogOut, Search, Printer, Download, Mail, Trash2, FileSpreadsheet, Home as HomeIcon,
   UserPlus, HelpCircle, Lock, CheckCircle2, AlertCircle, Globe, ArrowRight, Menu, X,
   ChevronDown, ChevronUp, Calculator, ArrowLeftRight, Upload, Phone, ClipboardList,
-  RotateCcw, Eye, Pencil, KeyRound, Plus,
+  RotateCcw, Eye, Pencil, KeyRound, Plus, MessageSquareText, Send, Clock3,
 } from "lucide-react";
 import logo from "./assets/logo.webp";
+const savingsHero = "https://tse2.mm.bing.net/th/id/OIP.43-VQNmJNCVWbQCcOBtuZwHaEK?r=0&rs=1&pid=ImgDetMain&o=7&rm=3";
 
 /* =====================================================================
    CONFIG
@@ -35,6 +36,7 @@ const clearToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /
 async function api(path, { method = "GET", body } = {}) {
   const token = getToken();
   let res;
+  window.dispatchEvent(new CustomEvent("dba:request", { detail: 1 }));
   try {
     res = await fetch(`${API_URL}${path}`, {
       method,
@@ -45,9 +47,11 @@ async function api(path, { method = "GET", body } = {}) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
+    window.dispatchEvent(new CustomEvent("dba:request", { detail: -1 }));
     throw new Error(`Cannot reach the server at ${API_URL}. Check that the API is running and the address is correct.`);
   }
   const data = await res.json().catch(() => ({}));
+  window.dispatchEvent(new CustomEvent("dba:request", { detail: -1 }));
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
@@ -61,6 +65,10 @@ async function api(path, { method = "GET", body } = {}) {
 ===================================================================== */
 const money = (v) => `${Math.round(Number(v) || 0).toLocaleString()} RWF`;
 const today = () => new Date().toISOString().slice(0, 10);
+const localTime = () => {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+};
 const thisMonth = () => today().slice(0, 7);
 const dbaDate = (s) => {
   const d = s ? new Date(s) : new Date();
@@ -85,31 +93,10 @@ function openPrint(title, body) {
   const w = window.open("", "_blank", "width=780,height=680");
   if (!w) return false;
   w.document.write(
-    `<html><head><title>${esc(title)}</title></head><body style="font-family:Arial,sans-serif;padding:28px;color:#000">${body}<script>window.print()<\/script></body></html>`
+    `<html><head><title>${esc(title)}</title></head><body style="font-family:Arial,sans-serif;padding:28px;color:#000">${body}<script>window.print()</script></body></html>`
   );
   w.document.close();
   return true;
-}
-
-function compressImage(file, max = 360) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        const scale = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement("canvas");
-        c.width = Math.round(img.width * scale);
-        c.height = Math.round(img.height * scale);
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL("image/jpeg", 0.8));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 /* =====================================================================
@@ -212,7 +199,7 @@ function printReceipt(calc, s) {
     "DBA Payment Receipt",
     `<h3 style="color:#0038a8">DUFASHANYE BAREZI AGAHENEREZO</h3><p><b>Contribution Receipt</b></p><hr/>
      <p><b>Member:</b> ${esc(m?.fullName)} (${esc(m?.registrationNumber)})</p>
-     <p><b>Month:</b> ${esc(s.month)}</p><p><b>Payment Date:</b> ${esc(s.paymentDate)}</p>
+     <p><b>Month:</b> ${esc(s.month)}</p><p><b>Payment Date:</b> ${esc(s.paymentDate)} ${esc(s.paymentTime || "")}</p>
      <p><b>Normal Saving:</b> ${money(s.normalSaving)}</p><p><b>Late Penalty:</b> ${money(s.penalty)}</p>
      <p><b>Total Received:</b> <b>${money(s.totalReceived)}</b></p>`
   );
@@ -383,15 +370,24 @@ const BTN = {
   ghost: "bg-transparent hover:bg-slate-100 text-slate-700 border border-slate-300",
 };
 
-function Btn({ variant = "primary", size = "md", className = "", ...props }) {
+function Btn({ variant = "primary", size = "md", className = "", loading = false, disabled = false, children, ...props }) {
   const sz = size === "sm" ? "px-2.5 py-1.5 text-xs" : size === "lg" ? "px-6 py-3 text-base" : "px-4 py-2 text-sm";
   return (
     <button
       type="button"
       {...props}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038a8] focus-visible:ring-offset-1 ${sz} ${BTN[variant]} ${className}`}
-    />
+    >
+      {loading && <Spinner />}
+      {children}
+    </button>
   );
+}
+
+function Spinner({ className = "" }) {
+  return <span aria-hidden="true" className={`inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none ${className}`} />;
 }
 
 function Field({ label, as: Tag = "input", className = "", children, ...props }) {
@@ -400,7 +396,7 @@ function Field({ label, as: Tag = "input", className = "", children, ...props })
       <span className="mb-1 block text-sm font-semibold text-slate-700">{label}</span>
       <Tag
         {...props}
-        className={`w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0038a8] focus:outline-none focus:ring-2 focus:ring-[#0038a8]/20 read-only:bg-slate-100 ${className}`}
+        className={`w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15 read-only:bg-slate-100 ${className}`}
       >
         {children}
       </Tag>
@@ -410,7 +406,7 @@ function Field({ label, as: Tag = "input", className = "", children, ...props })
 
 function Card({ title, action, children, className = "" }) {
   return (
-    <div className={`rounded-md border border-slate-200 bg-white ${className}`}>
+    <div className={`rounded-md border border-slate-200 bg-white shadow-sm ${className}`}>
       {(title || action) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
           {title && <h2 className="text-base font-bold text-slate-900">{title}</h2>}
@@ -432,7 +428,7 @@ function Note({ tone = "blue", children }) {
 
 function Stat({ label, value, tone = "blue" }) {
   return (
-    <div className={`rounded-md border border-slate-200 border-l-4 ${TONE[tone].border} bg-white p-4`}>
+    <div className={`rounded-md border border-slate-200 border-l-4 ${TONE[tone].border} bg-white p-4 shadow-sm`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
       <p className={`mt-1.5 text-xl font-bold ${TONE[tone].text}`}>{value}</p>
     </div>
@@ -440,7 +436,7 @@ function Stat({ label, value, tone = "blue" }) {
 }
 
 function Badge({ tone = "blue", children }) {
-  return <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold text-white ${TONE[tone].bg}`}>{children}</span>;
+  return <span className={`inline-block rounded-md px-2.5 py-1 text-xs font-bold text-white ${TONE[tone].bg}`}>{children}</span>;
 }
 
 function SearchBox({ value, onChange, placeholder }) {
@@ -459,8 +455,8 @@ function SearchBox({ value, onChange, placeholder }) {
 
 function Modal({ title, icon: Icon = Lock, onClose, children, wide }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true">
-      <div className={`my-8 w-full ${wide ? "max-w-3xl" : "max-w-md"} rounded-md border border-slate-300 bg-white`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-md sm:p-6" role="dialog" aria-modal="true">
+      <div className={`my-4 w-full ${wide ? "max-w-4xl" : "max-w-md"} overflow-hidden rounded-md border border-white/60 bg-white shadow-2xl shadow-slate-950/20`}>
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
           <div className="flex items-center gap-2 text-[#0038a8]">
             <Icon className="h-5 w-5" />
@@ -479,32 +475,48 @@ function Modal({ title, icon: Icon = Lock, onClose, children, wide }) {
 /** Generic data table. columns: [{label, key?, render?(row,i), right?}] */
 function DataTable({ columns, rows, empty = "No records found.", footer }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-slate-200">
-      <table className="w-full min-w-max text-sm">
-        <thead className="bg-slate-100 text-left text-xs uppercase tracking-wide text-slate-600">
-          <tr>
-            {columns.map((c) => (
-              <th key={c.label} className={`whitespace-nowrap px-3 py-2.5 font-bold ${c.right ? "text-right" : ""}`}>{c.label}</th>
+    <div>
+      <div className="space-y-3 lg:hidden">
+        {rows.length === 0 ? (
+          <p className="rounded-md border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500">{empty}</p>
+        ) : rows.map((row, i) => (
+          <article key={row.id ?? i} className="overflow-hidden rounded-md border border-slate-200 bg-white">
+            {columns.map((column) => (
+              <div key={column.label} className="grid grid-cols-[minmax(5.5rem,0.8fr)_minmax(0,1.2fr)] items-start gap-3 border-b border-slate-100 px-3 py-2.5 last:border-0">
+                <span className="text-xs font-semibold text-slate-500">{column.label || "Actions"}</span>
+                <span className={`min-w-0 break-words text-sm ${column.right ? "text-left tabular-nums" : ""}`}>
+                  {column.render ? column.render(row, i) : row[column.key]}
+                </span>
+              </div>
             ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.length === 0 ? (
-            <tr><td colSpan={columns.length} className="px-3 py-10 text-center text-slate-500">{empty}</td></tr>
-          ) : (
-            rows.map((r, i) => (
+          </article>
+        ))}
+      </div>
+      <div className="relative hidden overflow-visible rounded-md border border-slate-200 lg:block">
+        <table className="w-full table-fixed text-sm">
+          <thead className="bg-slate-100 text-left text-xs uppercase tracking-wide text-slate-600">
+            <tr>
+              {columns.map((c) => (
+                <th key={c.label} className={`break-words px-2 py-2.5 font-bold xl:px-3 ${c.right ? "text-right" : ""}`}>{c.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.length === 0 ? (
+              <tr><td colSpan={columns.length} className="px-3 py-10 text-center text-slate-500">{empty}</td></tr>
+            ) : rows.map((r, i) => (
               <tr key={r.id ?? i} className="odd:bg-white even:bg-slate-50/60 hover:bg-blue-50/50">
                 {columns.map((c) => (
-                  <td key={c.label} className={`whitespace-nowrap px-3 py-2.5 ${c.right ? "text-right tabular-nums" : ""}`}>
+                  <td key={c.label} className={`break-words px-2 py-2.5 xl:px-3 ${c.right ? "text-right tabular-nums" : ""}`}>
                     {c.render ? c.render(r, i) : r[c.key]}
                   </td>
                 ))}
               </tr>
-            ))
-          )}
-        </tbody>
-        {footer}
-      </table>
+            ))}
+          </tbody>
+          {footer}
+        </table>
+      </div>
     </div>
   );
 }
@@ -572,33 +584,79 @@ function Landing({ t, openAuth }) {
 
   return (
     <main className="flex-1">
-      <section className="bg-[#0038a8] text-white">
-        <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <h1 className="text-3xl font-bold leading-tight sm:text-5xl">{t.heroTitle}</h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-white/90">{t.heroSub}</p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Btn variant="danger" size="lg" onClick={() => openAuth("register")}>{t.cta1} <ArrowRight className="h-4 w-4" /></Btn>
-              <a href="#how" className="inline-flex items-center rounded-md border border-white/50 px-6 py-3 text-base font-semibold text-white hover:bg-white/10">{t.cta2}</a>
+      <style>{`
+        @keyframes hero-rise-in {
+          from { opacity: 0; transform: translateY(18px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes savings-art-float {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-5px); }
+        }
+        .hero-copy-enter { animation: hero-rise-in 700ms cubic-bezier(.2,.7,.25,1) both; }
+        .savings-card-enter { animation: hero-rise-in 850ms 120ms cubic-bezier(.2,.7,.25,1) both; }
+        .savings-art-float { animation: savings-art-float 5s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .hero-copy-enter, .savings-card-enter, .savings-art-float { animation: none; }
+        }
+      `}</style>
+      <section className="relative isolate overflow-hidden bg-gradient-to-br from-[#082f49] via-[#064e3b] to-[#0f766e] pb-14 text-white sm:pb-20">
+        <div className="pointer-events-none absolute -right-24 -top-32 h-96 w-96 rounded-md bg-emerald-300/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-40 left-1/4 h-96 w-96 rounded-md bg-amber-300/10 blur-3xl" />
+        <svg aria-hidden="true" viewBox="0 0 1440 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 top-0 h-14 w-full sm:h-16 lg:h-20">
+          <path d="M0 0H1440V26C1280 26 1240 88 1080 88C920 88 880 26 720 26C560 26 520 88 360 88C200 88 160 26 0 26V0Z" fill="white" />
+        </svg>
+        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 pb-10 pt-14 sm:px-8 sm:pb-14 sm:pt-20 lg:grid-cols-2 lg:gap-16 lg:pb-16 lg:pt-24">
+          <div className="hero-copy-enter max-w-2xl">
+            <span className="inline-flex items-center gap-2 rounded-md border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-emerald-100">
+              <span className="h-2 w-2 rounded-md bg-amber-300" /> DBA savings community
+            </span>
+            <h1 className="mt-6 text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">{t.heroTitle}</h1>
+            <p className="mt-5 max-w-xl text-base leading-7 text-emerald-50/90 sm:text-lg">{t.heroSub}</p>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <Btn variant="success" size="lg" className="rounded-md bg-amber-400 text-slate-950 hover:bg-amber-300" onClick={() => openAuth("register")}>{t.cta1} <ArrowRight className="h-4 w-4" /></Btn>
+              <button type="button" onClick={() => openAuth("login")} className="inline-flex items-center justify-center rounded-md border border-white/25 bg-white/10 px-6 py-3 text-base font-semibold text-white backdrop-blur transition hover:bg-white/15">{t.login}</button>
+            </div>
+            <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-emerald-100/85">
+              <span className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-amber-300" /> Member-owned and transparent</span>
+              <span className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-amber-300" /> Clear dated records</span>
             </div>
           </div>
-          <div className="lg:col-span-5">
-            <div className="rounded-md border-t-4 border-[#15803d] bg-white p-6 text-slate-900">
-              <h2 className="mb-3 text-base font-bold text-[#0038a8]">{t.standards}</h2>
-              <dl className="divide-y divide-slate-200">
-                {t.std.map(([name, value, note], i) => (
-                  <div key={name} className="flex items-baseline justify-between gap-4 py-3">
-                    <div>
-                      <dt className="font-semibold">{name}</dt>
-                      <dd className="text-sm text-slate-500">{note}</dd>
-                    </div>
-                    <span className={`text-lg font-bold ${i === 3 ? "text-[#ea580c]" : i === 0 ? "text-[#15803d]" : "text-[#0038a8]"}`}>{value}</span>
+
+          <div className="savings-card-enter relative mx-auto w-full max-w-xl">
+            <div className="absolute -inset-4 rounded-md bg-emerald-200/10 blur-2xl" />
+            <div className="relative rounded-md border border-white/20 bg-white/10 p-4 shadow-2xl shadow-slate-950/25 backdrop-blur-xl sm:p-5">
+              <div className="flex flex-col items-center gap-4 text-center">
+                <div className="savings-art-float flex h-32 w-full items-center justify-center overflow-hidden rounded-md border border-white/20 bg-gradient-to-br from-amber-100/15 via-emerald-100/15 to-teal-200/15 p-3 shadow-lg shadow-slate-950/20 sm:h-40">
+                  <img src={savingsHero} alt="Savings community illustration" className="h-full w-full object-contain" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-base font-bold tracking-tight text-white sm:text-lg">Member savings overview</p>
+                  <p className="mt-1 text-xs leading-relaxed text-emerald-100/75 sm:text-sm">Simple contributions. Shared progress.</p>
+                  <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-50">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-300" /> Built together, saved together
+                  </span>
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-white/15 pt-4 sm:gap-3">
+                {t.std.slice(0, 2).map(([name, value, note]) => (
+                  <div key={name} className="rounded-md border border-white/10 bg-[#092f36]/45 px-3 py-2.5 sm:px-4">
+                    <p className="text-[11px] font-medium text-white/65">{name}</p>
+                    <p className="mt-0.5 text-base font-bold text-white sm:text-lg">{value}</p>
+                    <p className="mt-0.5 text-[10px] text-emerald-100/65">{note}</p>
                   </div>
                 ))}
-              </dl>
+              </div>
+            </div>
+            <div className="absolute -left-3 top-1/3 hidden rounded-md border border-white/20 bg-white/95 p-3 text-slate-800 shadow-xl sm:block">
+              <span className="text-[11px] font-semibold text-slate-500">A clear record</span>
+              <p className="mt-1 text-sm font-bold text-emerald-800">Every contribution counts</p>
             </div>
           </div>
         </div>
+        <svg aria-hidden="true" viewBox="0 0 1440 120" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 h-12 w-full sm:h-16 lg:h-20">
+          <path d="M0 56C250 108 450 112 720 72C990 32 1190 20 1440 64V120H0V56Z" fill="white" />
+        </svg>
       </section>
 
       <Section id="how">
@@ -762,30 +820,43 @@ function Landing({ t, openAuth }) {
    HEADER / FOOTER / AUTH
 ===================================================================== */
 const NAV_ANCHORS = ["#personal", "#business", "#about", "#faq", "#contact"];
+const LANDING_NAV_DETAILS = [
+  { icon: Users, en: "Membership and savings options", rw: "Abanyamuryango n'ubwizigame" },
+  { icon: Wallet, en: "Tools for your cooperative", rw: "Ibikoresho by'ikimina" },
+  { icon: ShieldCheck, en: "Learn about DBA", rw: "Menya ibya DBA" },
+  { icon: HelpCircle, en: "Answers to common questions", rw: "Ibisubizo ku bibazo bikunze kubazwa" },
+  { icon: Mail, en: "Contact and support", rw: "Twandikire cyangwa usabe ubufasha" },
+];
 
 function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, setMenuOpen }) {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-3 py-2 sm:gap-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5 rounded-md border border-emerald-100 bg-emerald-50/70 px-2.5 py-1.5 sm:gap-3 sm:px-3">
           <img src={logo} alt="DBA logo" className="h-11 w-auto shrink-0 object-contain" />
           <div className="min-w-0">
-            <div className="truncate text-sm font-bold text-[#0038a8] sm:text-base">{t.org}</div>
-            <div className="text-xs font-semibold text-[#15803d]">DBA</div>
+            <div className="truncate text-xs font-bold text-[#0038a8] sm:text-sm">{t.org}</div>
+            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#15803d] sm:text-[11px]">Member cooperative</div>
           </div>
         </div>
 
         {!user && (
-          <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
-            {t.nav.map((label, i) => (
-              <a key={label} href={NAV_ANCHORS[i]} className="rounded-md px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#0038a8]">{label}</a>
-            ))}
+          <nav aria-label="Primary" className="hidden items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 p-1 lg:flex">
+            {t.nav.map((label, i) => {
+              const Icon = LANDING_NAV_DETAILS[i].icon;
+              return (
+                <a key={label} href={NAV_ANCHORS[i]} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-white hover:text-emerald-800 hover:shadow-sm xl:gap-2 xl:px-3 xl:text-sm">
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                  <span>{label}</span>
+                </a>
+              );
+            })}
           </nav>
         )}
 
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="inline-flex items-center rounded-md border border-slate-200 p-0.5 text-xs">
-            <Globe className="mx-1.5 h-3.5 w-3.5 text-slate-500" />
+        <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white p-1 sm:gap-2 sm:p-1.5">
+          <div className="inline-flex items-center rounded-md bg-slate-100 p-0.5 text-[10px] sm:text-xs">
+            <Globe className="mx-1 h-3.5 w-3.5 text-slate-500 sm:mx-1.5" />
             {[["en", "ENG"], ["rw", "KIN"]].map(([code, label]) => (
               <button key={code} type="button" onClick={() => setLang(code)}
                 className={`cursor-pointer rounded-md px-2.5 py-1.5 font-bold ${lang === code ? "bg-[#0038a8] text-white" : "text-slate-600 hover:text-[#0038a8]"}`}>
@@ -810,23 +881,46 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
             </>
           )}
 
-          <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label="Toggle menu"
-            className="cursor-pointer rounded-md border border-slate-200 p-2 text-[#0038a8] lg:hidden">
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          {!user && (
+            <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label="Toggle menu"
+              className="cursor-pointer rounded-md border border-slate-200 bg-white p-2 text-[#0038a8] transition hover:bg-slate-50 lg:hidden">
+              {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          )}
         </div>
       </div>
 
       {!user && menuOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 pb-4 pt-2 lg:hidden">
-          <nav className="flex flex-col">
-            {t.nav.map((label, i) => (
-              <a key={label} href={NAV_ANCHORS[i]} onClick={() => setMenuOpen(false)} className="rounded-md px-3 py-2.5 font-semibold text-slate-700 hover:bg-slate-100">{label}</a>
-            ))}
+        <div className="absolute inset-x-3 top-full z-50 mt-2 overflow-hidden rounded-md border border-slate-200 bg-white shadow-xl shadow-slate-900/15 sm:left-auto sm:right-6 sm:w-[min(26rem,calc(100vw-3rem))] lg:hidden">
+          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
+            <div>
+              <p className="text-sm font-bold text-slate-900">Explore DBA</p>
+              <p className="mt-0.5 text-xs text-slate-500">Your cooperative at a glance</p>
+            </div>
+            <button type="button" onClick={() => setMenuOpen(false)} aria-label="Close navigation" className="rounded-md p-2 text-slate-500 transition hover:bg-white hover:text-slate-900">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <nav aria-label="Landing page sections" className="max-h-[55vh] overflow-y-auto p-2">
+            {t.nav.map((label, i) => {
+              const { icon: Icon, en, rw } = LANDING_NAV_DETAILS[i];
+              return (
+                <a key={label} href={NAV_ANCHORS[i]} onClick={() => setMenuOpen(false)} className="group flex items-center gap-3 rounded-md px-2.5 py-2.5 transition hover:bg-emerald-50 focus:bg-emerald-50 focus:outline-none">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600 transition group-hover:bg-emerald-700 group-hover:text-white">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-slate-800">{label}</span>
+                    <span className="mt-0.5 block truncate text-xs text-slate-500">{lang === "en" ? en : rw}</span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-emerald-700" />
+                </a>
+              );
+            })}
           </nav>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:hidden">
-            <Btn variant="light" onClick={() => { setMenuOpen(false); openAuth("login"); }}>{t.login}</Btn>
-            <Btn variant="danger" onClick={() => { setMenuOpen(false); openAuth("register"); }}>{t.open}</Btn>
+          <div className="grid grid-cols-2 gap-2 border-t border-slate-100 p-3">
+            <Btn variant="light" className="w-full" onClick={() => { setMenuOpen(false); openAuth("login"); }}>{t.login}</Btn>
+            <Btn variant="success" className="w-full" onClick={() => { setMenuOpen(false); openAuth("register"); }}>{t.open}</Btn>
           </div>
         </div>
       )}
@@ -865,6 +959,25 @@ function Footer({ t }) {
   );
 }
 
+function GoogleSignInButton({ role }) {
+  const [loading, setLoading] = useState(false);
+  const start = () => {
+    setLoading(true);
+    window.location.assign(`${API_URL}/auth/google?role=${encodeURIComponent(role)}`);
+  };
+  return (
+    <button type="button" onClick={start} disabled={loading} aria-busy={loading || undefined} className="flex w-full items-center justify-center gap-3 rounded-md border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:shadow disabled:cursor-wait disabled:opacity-70">
+      {loading ? <Spinner className="text-slate-600" /> : <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.73 9.5 24 9.5Z" transform="translate(0 5)" />
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94a11.05 11.05 0 0 1-4.8 7.24l7.73 5.99c4.52-4.18 7.11-10.34 7.11-17.7Z" />
+        <path fill="#FBBC05" d="M10.53 28.59a14.39 14.39 0 0 1 0-9.18l-7.98-6.19a23.98 23.98 0 0 0 0 21.56l7.98-6.19Z" transform="translate(0 5)" />
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-5.99c-2.14 1.44-4.88 2.29-8.17 2.29-6.27 0-11.57-4.22-13.46-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" transform="translate(0 -5)" />
+      </svg>}
+      {loading ? "Connecting to Google..." : "Continue with Google"}
+    </button>
+  );
+}
+
 function AuthModal({ mode, setMode, onClose, onDone, notify }) {
   const [role, setRole] = useState("Administrator");
   const [loginId, setLoginId] = useState("");
@@ -890,45 +1003,68 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
   };
 
   return (
-    <Modal title={mode === "login" ? "Sign in to DBA" : "Create your DBA account"} onClose={onClose}>
-      <div className="mb-5 flex justify-center"><img src={logo} alt="DBA" className="h-16 w-auto object-contain" /></div>
-      {mode === "login" ? (
-        <form onSubmit={submit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-2">
-            {["Administrator", "Member"].map((x) => (
-              <button key={x} type="button" onClick={() => setRole(x)}
-                className={`cursor-pointer rounded-md border px-3 py-2 text-sm font-semibold ${role === x ? "border-[#0038a8] bg-[#0038a8] text-white" : "border-slate-300 bg-white text-slate-800"}`}>
-                {x}
-              </button>
-            ))}
+    <Modal title={mode === "login" ? "Sign in to DBA" : "Create your DBA account"} onClose={onClose} wide>
+      <div className="grid md:grid-cols-[0.85fr_1.15fr]">
+        <aside className="relative hidden min-h-full flex-col justify-between overflow-hidden bg-gradient-to-br from-[#082f49] via-[#064e3b] to-[#0f766e] p-8 text-white md:flex">
+          <div className="pointer-events-none absolute -bottom-16 -right-20 h-56 w-56 rounded-md bg-amber-300/20 blur-3xl" />
+          <div className="relative">
+            <img src={logo} alt="DBA" className="h-16 w-16 rounded-md bg-white p-1.5 object-contain" />
+            <h3 className="mt-8 text-2xl font-bold leading-tight">Your cooperative, clearly in view.</h3>
+            <p className="mt-3 text-sm leading-6 text-emerald-50/80">Follow every contribution, keep your details current, and stay connected with the DBA team.</p>
           </div>
-          <Field label={role === "Administrator" ? "Admin username" : "Member ID (e.g. DBA001) or phone"} value={loginId} onChange={(e) => setLoginId(e.target.value)} autoComplete="username" required />
-          <Field label="Password" type="password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} autoComplete="current-password" required />
-          <Btn type="submit" variant="success" className="w-full" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</Btn>
-          <p className="text-center text-sm text-slate-600">
-            New here?{" "}
-            <button type="button" onClick={() => setMode("register")} className="cursor-pointer font-bold text-[#ea580c] hover:underline">Create an account</button>
-          </p>
-        </form>
-      ) : (
-        <form onSubmit={submit} className="space-y-4">
-          <Field label="Full names" value={signup.fullName} onChange={setS("fullName")} required />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Phone number" value={signup.phone} onChange={setS("phone")} placeholder="078..." required />
-            <Field label="Email (optional)" type="email" value={signup.email} onChange={setS("email")} />
+          <div className="relative rounded-md border border-white/15 bg-white/10 p-4 backdrop-blur">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-100/70">A clear record</p>
+            <p className="mt-2 text-lg font-bold">Save together. Grow together.</p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="National ID (optional)" value={signup.nationalId} onChange={setS("nationalId")} />
-            <UbwizigameSelect value={signup.ubwizigame} onChange={setS("ubwizigame")} />
+        </aside>
+        <div className="p-5 sm:p-8">
+          <div className="mb-5 flex items-center gap-3 md:hidden">
+            <img src={logo} alt="DBA" className="h-11 w-11 rounded-md border border-slate-100 object-contain" />
+            <p className="font-bold text-slate-800">Welcome to DBA</p>
           </div>
-          <Field label="Password (min 6 characters)" type="password" value={signup.password} onChange={setS("password")} autoComplete="new-password" minLength={6} required />
-          <Btn type="submit" variant="danger" className="w-full" disabled={busy}>{busy ? "Creating account..." : "Open member account"}</Btn>
-          <p className="text-center text-sm text-slate-600">
-            Already a member?{" "}
-            <button type="button" onClick={() => setMode("login")} className="cursor-pointer font-bold text-[#0038a8] hover:underline">Sign in</button>
-          </p>
-        </form>
-      )}
+          {mode === "login" ? (
+            <form onSubmit={submit} className="space-y-4">
+              <p className="mb-2 text-sm text-slate-500">Choose your account type and sign in securely.</p>
+              <div className="grid grid-cols-2 gap-2 rounded-md bg-slate-100 p-1">
+                {["Administrator", "Member"].map((x) => (
+                  <button key={x} type="button" onClick={() => setRole(x)}
+                    className={`rounded-md px-3 py-2.5 text-sm font-bold transition ${role === x ? "bg-white text-emerald-800 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
+                    {x}
+                  </button>
+                ))}
+              </div>
+              <GoogleSignInButton role={role} />
+              <div className="flex items-center gap-3 text-xs font-medium text-slate-400"><span className="h-px flex-1 bg-slate-200" />or use your password<span className="h-px flex-1 bg-slate-200" /></div>
+              <Field label={role === "Administrator" ? "Admin username" : "Member ID (e.g. DBA001) or phone"} value={loginId} onChange={(e) => setLoginId(e.target.value)} autoComplete="username" required />
+              <Field label="Password" type="password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} autoComplete="current-password" required />
+              <Btn type="submit" variant="success" className="w-full rounded-md py-3" loading={busy}>{busy ? "Signing in..." : "Sign in"}</Btn>
+              <p className="text-center text-sm text-slate-600">
+                New here?{" "}
+                <button type="button" onClick={() => setMode("register")} className="font-bold text-emerald-800 hover:underline">Create an account</button>
+              </p>
+            </form>
+          ) : (
+            <form onSubmit={submit} className="space-y-4">
+              <p className="text-sm text-slate-500">Start your member account with DBA.</p>
+              <Field label="Full names" value={signup.fullName} onChange={setS("fullName")} required />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Phone number" value={signup.phone} onChange={setS("phone")} placeholder="078..." required />
+                <Field label="Email (optional)" type="email" value={signup.email} onChange={setS("email")} />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="National ID (optional)" value={signup.nationalId} onChange={setS("nationalId")} />
+                <UbwizigameSelect value={signup.ubwizigame} onChange={setS("ubwizigame")} />
+              </div>
+              <Field label="Password (min 6 characters)" type="password" value={signup.password} onChange={setS("password")} autoComplete="new-password" minLength={6} required />
+              <Btn type="submit" variant="danger" className="w-full rounded-md py-3" loading={busy}>{busy ? "Creating account..." : "Open member account"}</Btn>
+              <p className="text-center text-sm text-slate-600">
+                Already a member?{" "}
+                <button type="button" onClick={() => setMode("login")} className="font-bold text-emerald-800 hover:underline">Sign in</button>
+              </p>
+            </form>
+          )}
+        </div>
+      </div>
     </Modal>
   );
 }
@@ -945,15 +1081,14 @@ function PageTools({ children }) {
 function AdminDashboard({ calc, data, setPage }) {
   const s = calc.stats;
   const pending = data.loans.filter((l) => l.status === "PENDING").length;
-  const cards = [
-    ["Total members", s.totalMembers, "blue"],
-    ["Normal savings", money(s.totalSav), "green"],
-    ["Ingoboka fund", money(s.totalIng), "blue"],
-    ["Penalties", money(s.totalPen), "orange"],
-    ["Active loans principal", money(s.activePrincipal), "blue"],
-    ["Loan interest collected", money(s.totalInt), "green"],
-    ["Total expenses", money(s.totalExp), "orange"],
-    ["Available cash", money(s.availableCash), "green"],
+  const metrics = [
+    ["Members", s.totalMembers],
+    ["Total savings", money(s.totalSav)],
+    ["Ingoboka fund", money(s.totalIng)],
+    ["Penalties", money(s.totalPen)],
+    ["Loans outstanding", money(s.activePrincipal)],
+    ["Interest collected", money(s.totalInt)],
+    ["Expenses", money(s.totalExp)],
   ];
   const actions = [
     ["members", "Register a new member"],
@@ -964,15 +1099,32 @@ function AdminDashboard({ calc, data, setPage }) {
   ];
   const recent = data.savings.slice(0, 6);
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([l, v, tone]) => <Stat key={l} label={l} value={v} tone={tone} />)}
+    <div className="space-y-4">
+      <div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-[#064e3b] to-[#0f766e] px-4 py-4 text-white sm:px-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-100/80">Available cash</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{money(s.availableCash)}</p>
+          </div>
+          <div className="rounded-md border border-white/20 bg-white/10 px-3 py-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-100/75">Pending loans</p>
+            <p className="mt-0.5 text-lg font-bold tabular-nums">{pending}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 sm:grid-cols-4 sm:divide-y-0">
+          {metrics.map(([label, value]) => (
+            <div key={label} className="min-w-0 px-3 py-3 sm:px-4">
+              <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+              <p className="mt-1 truncate text-sm font-bold tabular-nums text-slate-900 sm:text-base">{value}</p>
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-3">
         <Card title="Recent savings" className="xl:col-span-2">
           <DataTable
             columns={[
-              { label: "Date", key: "paymentDate" },
+              { label: "Date / time", render: (r) => `${r.paymentDate}${r.paymentTime ? ` · ${r.paymentTime}` : ""}` },
               { label: "Member", render: (r) => calc.memberById(r.memberId)?.fullName || "-" },
               { label: "Month", key: "month" },
               { label: "Total", right: true, render: (r) => money(r.totalReceived) },
@@ -1033,7 +1185,7 @@ function MemberForm({ initial, onSubmit, onClose, busy }) {
   );
 }
 
-function MemberDetails({ m, calc }) {
+function MemberDetails({ m, calc, data }) {
   const rows = [
     ["Registration no.", m.registrationNumber], ["Full name", m.fullName], ["Phone", m.phone],
     ["Email", m.email || "-"], ["National ID", m.nationalId || "-"], ["Registered", m.registered || "-"],
@@ -1047,13 +1199,31 @@ function MemberDetails({ m, calc }) {
     ["Kin phone", m.nextOfKin?.phone || "-"], ["Kin email", m.nextOfKin?.email || "-"],
   ];
   return (
-    <table className="w-full text-sm">
-      <tbody className="divide-y divide-slate-100">
-        {rows.map(([k, v]) => (
-          <tr key={k}><th className="w-2/5 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-600">{k}</th><td className="px-3 py-2">{v}</td></tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="space-y-5">
+      <div className="overflow-hidden rounded-md border border-slate-200">
+        <table className="w-full text-sm">
+          <tbody className="divide-y divide-slate-100">
+            {rows.map(([k, v]) => (
+              <tr key={k}><th className="w-2/5 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-600">{k}</th><td className="px-3 py-2">{v}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <h3 className="mb-3 font-bold text-slate-900">Dated savings history</h3>
+        <DataTable
+          columns={[
+            { label: "Date / time", render: (s) => `${s.paymentDate}${s.paymentTime ? ` · ${s.paymentTime}` : ""}` },
+            { label: "Month", key: "month" },
+            { label: "Saved", right: true, render: (s) => money(s.normalSaving) },
+            { label: "Penalty", right: true, render: (s) => money(s.penalty) },
+            { label: "Total", right: true, render: (s) => <strong>{money(s.totalReceived)}</strong> },
+          ]}
+          rows={data.savings.filter((s) => Number(s.memberId) === Number(m.id))}
+          empty="No savings recorded for this member yet."
+        />
+      </div>
+    </div>
   );
 }
 
@@ -1095,28 +1265,79 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
   );
 
   const columns = [
-    { label: "Reg No", render: (m) => <strong className="text-[#0038a8]">{m.registrationNumber}</strong> },
-    { label: "Full name", key: "fullName" },
-    { label: "Phone", key: "phone" },
-    { label: "Email", render: (m) => m.email || "-" },
-    { label: "National ID", render: (m) => m.nationalId || "-" },
-    { label: "Umugabane", right: true, render: (m) => m.umugabane || 1 },
-    { label: "Ubwizigame", right: true, render: (m) => m.ubwizigame || 0 },
-    { label: "Monthly", right: true, render: (m) => money(calc.monthlySaving(m)) },
-    { label: "Total savings", right: true, render: (m) => money(calc.savingsTotal(m.id)) },
-    { label: "Ingoboka", right: true, render: (m) => money(calc.ingobokaTotal(m.id)) },
-    { label: "Penalties", right: true, render: (m) => money(calc.penaltiesTotal(m.id)) },
-    { label: "Loan balance", right: true, render: (m) => money(calc.memberLoansTotal(m.id)) },
-    { label: "Registered", render: (m) => m.registered || "-" },
     {
-      label: "Actions",
+      label: "Member",
       render: (m) => (
-        <div className="flex gap-1.5">
-          <Btn size="sm" variant="light" title="View" onClick={() => setModal({ type: "view", m })}><Eye className="h-3.5 w-3.5" /></Btn>
-          <Btn size="sm" variant="light" title="Edit" onClick={() => setModal({ type: "edit", m })}><Pencil className="h-3.5 w-3.5" /></Btn>
-          <Btn size="sm" variant="light" title="Statement" onClick={() => printStatement(calc, m.id)}><Printer className="h-3.5 w-3.5" /></Btn>
-          <Btn size="sm" variant="danger" title="Delete" onClick={() => remove(m)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+        <div className="min-w-0">
+          <strong className="block truncate text-slate-900">{m.fullName}</strong>
+          <span className="mt-0.5 block text-xs font-semibold text-emerald-800">{m.registrationNumber}</span>
         </div>
+      ),
+    },
+    {
+      label: "Contact",
+      render: (m) => (
+        <div className="min-w-0 text-xs leading-5 text-slate-600">
+          <span className="block break-words">{m.phone}</span>
+          {m.email && <span className="block break-all text-slate-500">{m.email}</span>}
+        </div>
+      ),
+    },
+    {
+      label: "Total saved",
+      render: (m) => (
+        <div>
+          <strong className="block whitespace-nowrap tabular-nums text-slate-900">{money(calc.savingsTotal(m.id))}</strong>
+          <span className="mt-0.5 block whitespace-nowrap text-xs text-slate-500">{m.registered ? `Member since ${m.registered}` : "Savings to date"}</span>
+        </div>
+      ),
+    },
+    {
+      label: "More",
+      render: (m) => (
+        <details className="group relative min-w-0">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-800 transition hover:border-emerald-700 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700/20">
+            More details <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-2 min-w-0 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3 lg:absolute lg:right-0 lg:top-full lg:z-20 lg:mt-1 lg:w-[min(34rem,calc(100vw-3rem))] lg:shadow-xl">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {[
+                ["Umugabane", m.umugabane || 1],
+                ["Ubwizigame", m.ubwizigame || 0],
+                ["Monthly saving", money(calc.monthlySaving(m))],
+                ["Ingoboka", money(calc.ingobokaTotal(m.id))],
+                ["Penalties", money(calc.penaltiesTotal(m.id))],
+                ["Loan balance", money(calc.memberLoansTotal(m.id))],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0 border-l-2 border-emerald-700 bg-white px-2 py-1.5">
+                  <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+                  <p className="mt-0.5 truncate text-xs font-bold tabular-nums text-slate-900">{value}</p>
+                </div>
+              ))}
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-bold text-slate-700">Recent savings</p>
+              {data.savings.filter((saving) => Number(saving.memberId) === Number(m.id)).slice(0, 3).length ? (
+                <div className="space-y-1">
+                  {data.savings.filter((saving) => Number(saving.memberId) === Number(m.id)).slice(0, 3).map((saving) => (
+                    <div key={saving.id} className="flex min-w-0 items-center justify-between gap-2 border-b border-slate-200 py-1 text-xs last:border-0">
+                      <span className="min-w-0 truncate text-slate-600">{saving.paymentDate}{saving.paymentTime ? ` · ${saving.paymentTime}` : ""} · {saving.month}</span>
+                      <strong className="shrink-0 tabular-nums text-slate-900">{money(saving.totalReceived)}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">No savings recorded yet.</p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5 border-t border-slate-200 pt-2">
+              <Btn size="sm" variant="light" onClick={() => setModal({ type: "view", m })}><Eye className="h-3.5 w-3.5" /> Full profile</Btn>
+              <Btn size="sm" variant="light" onClick={() => setModal({ type: "edit", m })}><Pencil className="h-3.5 w-3.5" /> Edit</Btn>
+              <Btn size="sm" variant="light" onClick={() => printStatement(calc, m.id)}><Printer className="h-3.5 w-3.5" /> Statement</Btn>
+              <Btn size="sm" variant="danger" onClick={() => remove(m)}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
+            </div>
+          </div>
+        </details>
       ),
     },
   ];
@@ -1144,7 +1365,7 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
       )}
       {modal?.type === "view" && (
         <Modal title="Member details" icon={Eye} onClose={() => setModal(null)} wide>
-          <MemberDetails m={modal.m} calc={calc} />
+          <MemberDetails m={modal.m} calc={calc} data={data} />
         </Modal>
       )}
     </Card>
@@ -1152,18 +1373,18 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
 }
 
 function AdminSavings({ calc, data, run, notify }) {
-  const [form, setForm] = useState({ memberId: "", month: thisMonth(), date: today() });
+  const [form, setForm] = useState({ memberId: "", month: thisMonth(), date: today(), time: localTime(), amount: "" });
   const [q, setQ] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const m = calc.memberById(form.memberId);
-  const normal = m ? calc.monthlySaving(m) : 0;
+  const normal = Number(form.amount) || (m ? calc.monthlySaving(m) : 0);
   const late = Number((form.date || "").split("-")[2] || 1) > 10;
   const penalty = late ? Math.round(normal * 0.2) : 0;
 
   const submit = async (e) => {
     e.preventDefault();
     if (!m) return notify("Select a valid member.", "error");
-    const r = await run(() => api("/savings", { method: "POST", body: { memberId: m.id, month: form.month, paymentDate: form.date } }));
+    const r = await run(() => api("/savings", { method: "POST", body: { memberId: m.id, month: form.month, paymentDate: form.date, paymentTime: form.time, amount: normal } }));
     if (r) notify(`Savings recorded for ${m.fullName}: ${money(r.saving.totalReceived)}${r.saving.penalty > 0 ? ` (includes ${money(r.saving.penalty)} late penalty)` : ""}`);
   };
 
@@ -1176,10 +1397,12 @@ function AdminSavings({ calc, data, run, notify }) {
   return (
     <div className="space-y-6">
       <Card title="Record monthly savings">
-        <form onSubmit={submit} className="grid items-end gap-4 md:grid-cols-4">
-          <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={set("memberId")} />
+        <form onSubmit={submit} className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-6">
+          <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={(e) => setForm((f) => ({ ...f, memberId: e.target.value, amount: "" }))} />
           <Field label="Payment month" type="month" value={form.month} onChange={set("month")} required />
           <Field label="Payment date" type="date" value={form.date} onChange={set("date")} required />
+          <Field label="Payment time" type="time" value={form.time} onChange={set("time")} required />
+          <Field label="Amount saved (RWF)" type="number" min={1} value={form.amount || (m ? calc.monthlySaving(m) : "")} onChange={set("amount")} required />
           <Btn type="submit" variant="success">Record savings</Btn>
         </form>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -1188,7 +1411,7 @@ function AdminSavings({ calc, data, run, notify }) {
         </div>
         {m && (
           <p className="mt-3 text-sm text-slate-700">
-            Normal saving <strong>{money(normal)}</strong> + penalty <strong className={late ? "text-[#ea580c]" : ""}>{money(penalty)}</strong> = total <strong className="text-[#15803d]">{money(normal + penalty)}</strong>
+            Savings <strong>{money(normal)}</strong> + penalty <strong className={late ? "text-[#ea580c]" : ""}>{money(penalty)}</strong> = total received <strong className="text-[#15803d]">{money(normal + penalty)}</strong>
           </p>
         )}
       </Card>
@@ -1197,7 +1420,7 @@ function AdminSavings({ calc, data, run, notify }) {
         <PageTools><SearchBox value={q} onChange={setQ} placeholder="Search member or month..." /></PageTools>
         <DataTable
           columns={[
-            { label: "Payment date", key: "paymentDate" },
+            { label: "Date / time", render: (s) => `${s.paymentDate}${s.paymentTime ? ` · ${s.paymentTime}` : ""}` },
             { label: "Reg No", render: (s) => calc.memberById(s.memberId)?.registrationNumber },
             { label: "Member", render: (s) => calc.memberById(s.memberId)?.fullName },
             { label: "Month", key: "month" },
@@ -1295,7 +1518,7 @@ function AdminLoans({ calc, data, run, notify }) {
             <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={set("memberId")} />
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Loan amount (RWF)" type="number" min={1} value={form.amount} onChange={set("amount")} required />
-              <Field label="Period (months)" type="number" min={1} value={form.months} onChange={set("months")} required />
+              <Field label="Period (months)" type="number" min={1} max={60} value={form.months} onChange={set("months")} required />
             </div>
             <Field label="Loan purpose" as="textarea" rows={2} value={form.purpose} onChange={set("purpose")} />
           </div>
@@ -1318,14 +1541,10 @@ function AdminLoans({ calc, data, run, notify }) {
         <DataTable
           columns={[
             { label: "Applied", render: (l) => l.applicationDate || "-" },
-            { label: "Reg No", render: (l) => calc.memberById(l.memberId)?.registrationNumber },
-            { label: "Member", render: (l) => calc.memberById(l.memberId)?.fullName || "Unknown" },
-            { label: "Purpose", render: (l) => l.purpose || "Member loan" },
-            { label: "Bank", render: (l) => (l.bankName ? `${l.bankName} (${l.bankAccount})` : "-") },
+            { label: "Bank", render: (l) => l.bankName || "-" },
             { label: "Months", right: true, key: "months" },
             { label: "Principal", right: true, render: (l) => money(l.principal) },
             { label: "Balance", right: true, render: (l) => money(calc.principalBalance(l)) },
-            { label: "Interest due", right: true, render: (l) => money(calc.interestDue(l)) },
             { label: "Status", render: (l) => <Badge tone={loanTone(l.status)}>{l.status}</Badge> },
             {
               label: "Actions",
@@ -1711,7 +1930,7 @@ function AdminUsers({ data, run, notify, showSecret }) {
 /* =====================================================================
    MEMBER PAGES
 ===================================================================== */
-function MemberHome({ calc, member, run, notify, setPage }) {
+function MemberHome({ calc, member, data, run, notify, setPage }) {
   const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirm: "" });
   const timeline = calc.timeline(member.id);
 
@@ -1730,7 +1949,7 @@ function MemberHome({ calc, member, run, notify, setPage }) {
     ["Umugabane", member.umugabane || 1, "blue"],
     ["Ubwizigame", member.ubwizigame || 0, "blue"],
     ["Total shares", calc.totalShares(member), "blue"],
-    ["Total savings", money(calc.savingsTotal(member.id)), "green"],
+    ["Current savings total", money(calc.savingsTotal(member.id)), "green"],
     ["Ingoboka", money(calc.ingobokaTotal(member.id)), "green"],
     ["Penalties", money(calc.penaltiesTotal(member.id)), "orange"],
     ["Outstanding loan", money(calc.memberLoansTotal(member.id)), "orange"],
@@ -1752,6 +1971,27 @@ function MemberHome({ calc, member, run, notify, setPage }) {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map(([l, v, tone]) => <Stat key={l} label={l} value={v} tone={tone} />)}
       </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Btn className="w-full rounded-md py-3" onClick={() => setPage("memberLoanApplication")}><Banknote className="h-4 w-4" /> Request a loan</Btn>
+        <Btn variant="light" className="w-full rounded-md py-3" onClick={() => setPage("memberHelp")}><MessageSquareText className="h-4 w-4" /> Report a problem</Btn>
+        <Btn variant="light" className="w-full rounded-md py-3" onClick={() => setPage("memberRegistration")}><Pencil className="h-4 w-4" /> Edit my profile</Btn>
+      </div>
+
+      <Card title="My savings transactions">
+        <p className="mb-4 text-sm text-slate-500">Each payment is listed with its date, time, savings amount, any late fee, and the total received.</p>
+        <DataTable
+          columns={[
+            { label: "Date / time", render: (s) => `${s.paymentDate}${s.paymentTime ? ` · ${s.paymentTime}` : ""}` },
+            { label: "Contribution month", key: "month" },
+            { label: "Savings", right: true, render: (s) => money(s.normalSaving) },
+            { label: "Late fee", right: true, render: (s) => money(s.penalty) },
+            { label: "Total received", right: true, render: (s) => <strong>{money(s.totalReceived)}</strong> },
+          ]}
+          rows={data.savings}
+          empty="No savings payments have been recorded yet."
+        />
+      </Card>
 
       <Card title="My monthly records">
         <DataTable
@@ -1787,9 +2027,6 @@ function MemberHome({ calc, member, run, notify, setPage }) {
   );
 }
 
-const ADDRESS_FIELDS = [["district", "District / Akarere"], ["sector", "Sector / Umurenge"], ["cell", "Cell / Akagari"], ["village", "Village / Umudugudu"]];
-const KIN_FIELDS = [["fullName", "Full name"], ["relationship", "Relationship"], ["phone", "Telephone"], ["email", "Email"], ["district", "District"], ["sector", "Sector"], ["cell", "Cell"], ["village", "Village"]];
-
 function MemberProfile({ member, run, notify }) {
   const [f, setF] = useState(() => ({
     fullName: member.fullName || "",
@@ -1798,22 +2035,10 @@ function MemberProfile({ member, run, notify }) {
     email: member.email || "",
     adherenceMonth: member.adherenceMonth || "",
     passportPhoto: member.passportPhoto || "",
-    address: { district: "", sector: "", cell: "", village: "", ...(member.address || {}) },
-    nextOfKin: { fullName: "", relationship: "", phone: "", email: "", district: "", sector: "", cell: "", village: "", ...(member.nextOfKin || {}) },
+    address: member.address || {},
+    nextOfKin: member.nextOfKin || {},
   }));
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
-  const setNested = (group, k) => (e) => setF((p) => ({ ...p, [group]: { ...p[group], [k]: e.target.value } }));
-
-  const onPhoto = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const d = await compressImage(file);
-      setF((p) => ({ ...p, passportPhoto: d }));
-    } catch {
-      notify("Could not read that image.", "error");
-    }
-  };
 
   const save = async (e) => {
     e.preventDefault();
@@ -1822,37 +2047,17 @@ function MemberProfile({ member, run, notify }) {
   };
 
   return (
-    <form onSubmit={save} className="space-y-6">
-      <Card title="Personal details / Amakuru yawe">
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Amazina yose / Full names" value={f.fullName} onChange={set("fullName")} required />
-          <Field label="Indangamuntu / National ID" value={f.nationalId} onChange={set("nationalId")} />
-          <Field label="Telefoni / Telephone" value={f.phone} onChange={set("phone")} required />
-          <Field label="Imeyili / Email" type="email" value={f.email} onChange={set("email")} />
-          <Field label="Ukwezi watangiriyemo / Starting month" type="month" value={f.adherenceMonth} onChange={set("adherenceMonth")} />
-          <Field label="Ubwizigame (set by administrator)" value={member.ubwizigame || 0} readOnly />
-          {ADDRESS_FIELDS.map(([k, label]) => (
-            <Field key={k} label={label} value={f.address[k]} onChange={setNested("address", k)} />
-          ))}
-        </div>
-        <div className="mt-5 flex flex-wrap items-center gap-5">
-          {f.passportPhoto && <img src={f.passportPhoto} alt="Passport" className="h-20 w-20 rounded-md border border-slate-200 object-cover" />}
-          <label className="block">
-            <span className="mb-1 block text-sm font-semibold text-slate-700">Ifoto ngufi / Passport size photo</span>
-            <input type="file" accept="image/*" onChange={onPhoto} className="text-sm" />
-          </label>
+    <form onSubmit={save} className="max-w-3xl space-y-5">
+      <Card title="Edit my profile">
+        <p className="mb-5 text-sm text-slate-500">Keep your contact details up to date so the DBA team can reach you.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full name" value={f.fullName} onChange={set("fullName")} required />
+          <Field label="Phone number" value={f.phone} onChange={set("phone")} required />
+          <Field label="Email address" type="email" value={f.email} onChange={set("email")} />
+          <Field label="National ID (optional)" value={f.nationalId} onChange={set("nationalId")} />
         </div>
       </Card>
-
-      <Card title="Next of kin / Uwo mufitanye isano">
-        <div className="grid gap-4 md:grid-cols-2">
-          {KIN_FIELDS.map(([k, label]) => (
-            <Field key={k} label={label} value={f.nextOfKin[k]} onChange={setNested("nextOfKin", k)} />
-          ))}
-        </div>
-      </Card>
-
-      <Btn type="submit" variant="success" size="lg">Save registration / Emeza kwiyandikisha</Btn>
+      <Btn type="submit" variant="success" size="lg">Save profile</Btn>
     </form>
   );
 }
@@ -1912,27 +2117,140 @@ function MemberLoans({ calc, data, member, run, notify }) {
   );
 }
 
-function MemberHelp({ member, notify }) {
-  const [phone, setPhone] = useState(member.phone || "");
-  const [question, setQuestion] = useState("");
-  const send = (e) => {
+function MemberHelp({ data, member, run, notify }) {
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [replies, setReplies] = useState({});
+  const send = async (e) => {
     e.preventDefault();
-    if (!question.trim()) return notify("Please write your question before sending.", "error");
-    const subject = encodeURIComponent(`DBA Member Support - ${member.fullName} (${member.registrationNumber})`);
-    const body = encodeURIComponent(`Member: ${member.fullName}\nReg No: ${member.registrationNumber}\nPhone: ${phone}\n\nQuestion:\n${question}`);
-    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
-    setQuestion("");
-    notify("Opening your email app to send the question.");
+    if (!subject.trim() || !message.trim()) return notify("Add a subject and describe the problem.", "error");
+    const res = await run(() => api("/member/support", { method: "POST", body: { subject, message } }));
+    if (res) {
+      setSubject("");
+      setMessage("");
+      notify("Your message was sent to the administrator.");
+    }
   };
+  const reply = async (e, thread) => {
+    e.preventDefault();
+    const text = replies[thread.id] || "";
+    if (!text.trim()) return notify("Write a message before sending.", "error");
+    const res = await run(() => api(`/member/support/${thread.id}/replies`, { method: "POST", body: { message: text } }));
+    if (res) {
+      setReplies((current) => ({ ...current, [thread.id]: "" }));
+      notify("Your reply was sent.");
+    }
+  };
+
   return (
-    <Card title="Ubufasha / Help" className="max-w-2xl">
-      <p className="mb-5 leading-relaxed text-slate-600">Send your question or complaint to the administrator at <strong>{SUPPORT_EMAIL}</strong>.</p>
-      <form onSubmit={send} className="space-y-4">
-        <Field label="Telephone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <Field label="Ikibazo cyawe / Question or complaint" as="textarea" rows={5} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Andika ikibazo cyawe hano..." />
-        <Btn type="submit"><Mail className="h-4 w-4" /> Ohereza / Send question</Btn>
-      </form>
-    </Card>
+    <div className="space-y-5">
+      <Card title="Report a problem">
+        <p className="mb-4 text-sm leading-6 text-slate-600">Send a private message to the DBA administrator. Replies will appear here in your account.</p>
+        <form onSubmit={send} className="space-y-4">
+          <Field label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="What do you need help with?" required />
+          <Field label="Message" as="textarea" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={`Describe the problem, ${member.fullName}...`} required />
+          <Btn type="submit" variant="success"><Send className="h-4 w-4" /> Send to administrator</Btn>
+        </form>
+      </Card>
+      <Card title="My messages">
+        {data.supportThreads.length === 0 ? (
+          <p className="py-6 text-center text-sm text-slate-500">You have not sent a support message yet.</p>
+        ) : (
+          <div className="space-y-4">
+            {data.supportThreads.map((thread) => (
+              <article key={thread.id} className="overflow-hidden rounded-md border border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-3">
+                  <div><h3 className="font-bold text-slate-900">{thread.subject}</h3><p className="mt-1 text-xs text-slate-500">Request #{thread.id}</p></div>
+                  <Badge tone={thread.status === "open" ? "green" : "blue"}>{thread.status}</Badge>
+                </div>
+                <div className="space-y-3 p-4">
+                  {thread.messages.map((item) => (
+                    <div key={item.id} className={`max-w-[95%] rounded-md p-3 sm:max-w-[85%] ${item.senderRole === "Member" ? "ml-auto bg-emerald-50" : "bg-slate-100"}`}>
+                      <p className="mb-1 text-xs font-bold text-slate-600">{item.senderRole === "Member" ? "You" : "DBA administrator"} · {new Date(item.createdAt).toLocaleString()}</p>
+                      <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{item.message}</p>
+                    </div>
+                  ))}
+                  {thread.status === "open" && (
+                    <form onSubmit={(e) => reply(e, thread)} className="flex flex-col gap-2 pt-2 sm:flex-row">
+                      <input value={replies[thread.id] || ""} onChange={(e) => setReplies((current) => ({ ...current, [thread.id]: e.target.value }))} placeholder="Write a reply..." className="min-w-0 flex-1 rounded-md border border-slate-200 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none" />
+                      <Btn type="submit" size="sm" variant="light"><Send className="h-4 w-4" /> Reply</Btn>
+                    </form>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function AdminMessages({ data, calc, run, notify }) {
+  const [selectedId, setSelectedId] = useState(null);
+  const [replyText, setReplyText] = useState("");
+  const active = data.supportThreads.find((thread) => Number(thread.id) === Number(selectedId)) || data.supportThreads[0];
+  const sendReply = async (e) => {
+    e.preventDefault();
+    if (!active || !replyText.trim()) return notify("Select a request and write a reply.", "error");
+    const res = await run(() => api(`/admin/support/${active.id}/replies`, { method: "POST", body: { message: replyText } }));
+    if (res) {
+      setReplyText("");
+      notify("Reply sent to the member.");
+    }
+  };
+  const setStatus = async (status) => {
+    if (!active) return;
+    const res = await run(() => api(`/admin/support/${active.id}/status`, { method: "PUT", body: { status } }));
+    if (res) notify(`Request marked ${status}.`);
+  };
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)]">
+      <Card title={`Member messages (${data.supportThreads.length})`}>
+        {data.supportThreads.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-500">No member messages yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {data.supportThreads.map((thread) => {
+              const m = calc.memberById(thread.memberId);
+              const latest = thread.messages[thread.messages.length - 1];
+              return (
+                <button key={thread.id} type="button" onClick={() => setSelectedId(thread.id)}
+                  className={`w-full rounded-md border p-3 text-left transition ${active?.id === thread.id ? "border-emerald-700 bg-emerald-50" : "border-slate-200 hover:bg-slate-50"}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0"><p className="truncate font-bold text-slate-900">{thread.subject}</p><p className="mt-1 truncate text-xs text-slate-500">{m?.fullName || "Deleted member"} · {m?.registrationNumber || "-"}</p></div>
+                    <Badge tone={thread.status === "open" ? "green" : "blue"}>{thread.status}</Badge>
+                  </div>
+                  <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">{latest?.message}</p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+      <Card title={active ? active.subject : "Message details"} action={active && <Btn size="sm" variant="light" onClick={() => setStatus(active.status === "open" ? "closed" : "open")}>{active.status === "open" ? "Close request" : "Reopen request"}</Btn>}>
+        {!active ? (
+          <p className="py-8 text-center text-sm text-slate-500">Select a member message to read and reply.</p>
+        ) : (
+          <div>
+            <p className="mb-4 text-xs text-slate-500">{calc.memberById(active.memberId)?.fullName || "Deleted member"} · Request #{active.id} · {active.status}</p>
+            <div className="max-h-[55vh] space-y-3 overflow-y-auto rounded-md bg-slate-50 p-3 sm:p-4">
+              {active.messages.map((item) => (
+                <div key={item.id} className={`max-w-[95%] rounded-md p-3 sm:max-w-[85%] ${item.senderRole === "Administrator" ? "ml-auto bg-emerald-100" : "bg-white shadow-sm"}`}>
+                  <p className="mb-1 text-xs font-bold text-slate-600">{item.senderRole === "Administrator" ? "You" : "Member"} · {new Date(item.createdAt).toLocaleString()}</p>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{item.message}</p>
+                </div>
+              ))}
+            </div>
+            <form onSubmit={sendReply} className="mt-4 space-y-3">
+              <Field label="Reply to member" as="textarea" rows={3} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a helpful response..." required />
+              <Btn type="submit" variant="success"><Send className="h-4 w-4" /> Send reply</Btn>
+            </form>
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -1943,6 +2261,7 @@ const ADMIN_NAV = [
   { id: "dashboard", label: "Dashboard", icon: HomeIcon, View: AdminDashboard },
   { id: "members", label: "Members", icon: Users, View: AdminMembers },
   { id: "savings", label: "Savings", icon: Wallet, View: AdminSavings },
+  { id: "messages", label: "Messages", icon: MessageSquareText, View: AdminMessages },
   { id: "ingoboka", label: "Ingoboka", icon: HeartHandshake, View: AdminIngoboka },
   { id: "loans", label: "Loans", icon: Banknote, View: AdminLoans },
   { id: "repayments", label: "Repayments", icon: RotateCcw, View: AdminRepayments },
@@ -1953,21 +2272,85 @@ const ADMIN_NAV = [
 ];
 const MEMBER_NAV = [
   { id: "memberHome", label: "Ahabanza / Home", icon: HomeIcon, View: MemberHome },
-  { id: "memberRegistration", label: "Kwiyandikisha / Profile", icon: UserPlus, View: MemberProfile },
   { id: "memberLoanApplication", label: "Gusaba Inguzanyo / Loans", icon: Banknote, View: MemberLoans },
   { id: "memberHelp", label: "Ubufasha / Help", icon: HelpCircle, View: MemberHelp },
+  { id: "memberRegistration", label: "Kwiyandikisha / Profile", icon: UserPlus, View: MemberProfile },
 ];
 
-function Workspace({ user, member, data, calc, page, setPage, menuOpen, setMenuOpen, run, notify, showSecret, lang }) {
+function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, notify, showSecret, lang }) {
   const isAdmin = user.role === "Administrator";
   const nav = isAdmin ? ADMIN_NAV : MEMBER_NAV;
   const active = nav.find((n) => n.id === page) || nav[0];
   const View = active.View;
+  const ActiveIcon = active.icon;
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const descriptions = {
+    dashboard: "Overview and recent activity",
+    members: "Member accounts and records",
+    savings: "Record and review contributions",
+    messages: "Read member questions",
+    ingoboka: "Solidarity fund activity",
+    loans: "Applications and loan balances",
+    repayments: "Record loan repayments",
+    expenses: "Operating costs",
+    reports: "Financial summaries",
+    database: "Backups and data tools",
+    users: "Account management",
+    memberHome: "Savings and account summary",
+    memberLoanApplication: "Request and view loans",
+    memberHelp: "Contact your administrator",
+    memberRegistration: "Update your contact details",
+  };
 
   return (
     <div className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 sm:px-6">
+      <div className="relative mb-4 lg:hidden">
+        <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">{isAdmin ? "Admin workspace" : "Member workspace"}</p>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={workspaceMenuOpen}
+          onClick={() => setWorkspaceMenuOpen((open) => !open)}
+          className="flex w-full items-center gap-3 rounded-md border border-slate-200 bg-white px-3.5 py-3 text-left shadow-sm transition hover:border-emerald-700/50 hover:shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700/20"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-emerald-800">
+            <ActiveIcon className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-bold text-slate-900">{active.label}</span>
+            <span className="mt-0.5 block truncate text-xs text-slate-500">{descriptions[active.id]}</span>
+          </span>
+          <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${workspaceMenuOpen ? "rotate-180" : ""}`} />
+        </button>
+        {workspaceMenuOpen && (
+          <div role="menu" className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-[60vh] overflow-y-auto rounded-md border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10">
+            {nav.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="menuitem"
+                aria-current={active.id === id ? "page" : undefined}
+                onClick={() => {
+                  setPage(id);
+                  setWorkspaceMenuOpen(false);
+                }}
+                className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2.5 text-left transition ${active.id === id ? "bg-emerald-50 text-emerald-900" : "text-slate-700 hover:bg-slate-50"}`}
+              >
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${active.id === id ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600"}`}>
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">{label}</span>
+                  <span className="mt-0.5 block truncate text-xs text-slate-500">{descriptions[id]}</span>
+                </span>
+                {active.id === id && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <div className="flex flex-col items-start gap-6 lg:flex-row">
-        <aside className={`${menuOpen ? "block" : "hidden"} w-full shrink-0 rounded-md border border-slate-200 bg-white p-2 lg:sticky lg:top-20 lg:block lg:w-60`}>
+        <aside className="hidden w-full shrink-0 rounded-md border border-slate-200 bg-white p-2 lg:sticky lg:top-20 lg:block lg:w-60">
           <div className="mb-1 border-b border-slate-200 px-3 pb-2.5 pt-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
             {isAdmin ? "Admin menu" : "Member menu"}
           </div>
@@ -1993,7 +2376,7 @@ function Workspace({ user, member, data, calc, page, setPage, menuOpen, setMenuO
           {!isAdmin && !member ? (
             <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Your member record could not be found. Please sign in again.</p>
           ) : (
-            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} setPage={setPage} />
+            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={setSecret} setPage={setPage} />
           )}
         </section>
       </div>
@@ -2004,7 +2387,7 @@ function Workspace({ user, member, data, calc, page, setPage, menuOpen, setMenuO
 /* =====================================================================
    ROOT
 ===================================================================== */
-const EMPTY = { adminUsers: [], members: [], savings: [], ingoboka: [], loans: [], repayments: [], expenses: [] };
+const EMPTY = { adminUsers: [], members: [], savings: [], ingoboka: [], loans: [], repayments: [], expenses: [], supportThreads: [] };
 
 export default function Home() {
   const [lang, setLang] = useState("en");
@@ -2012,10 +2395,11 @@ export default function Home() {
 
   const [user, setUser] = useState(null);
   const [data, setData] = useState(EMPTY);
-  const [booting, setBooting] = useState(!!getToken());
+  const [booting, setBooting] = useState(!!getToken() || new URLSearchParams(window.location.hash.slice(1)).has("google_token"));
   const [page, setPage] = useState("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [pendingRequests, setPendingRequests] = useState(0);
   const [authModal, setAuthModal] = useState(null);
   const [secret, setSecret] = useState(null);
   const toastTimer = useRef(null);
@@ -2024,6 +2408,14 @@ export default function Home() {
     setToast({ msg, type });
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 4500);
+  }, []);
+
+  useEffect(() => {
+    const trackRequest = (event) => {
+      setPendingRequests((count) => Math.max(0, count + event.detail));
+    };
+    window.addEventListener("dba:request", trackRequest);
+    return () => window.removeEventListener("dba:request", trackRequest);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -2042,15 +2434,33 @@ export default function Home() {
   }, [notify]);
 
   useEffect(() => {
-    if (!getToken()) {
-      setBooting(false);
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const googleToken = fragment.get("google_token");
+    const googleError = fragment.get("google_error");
+    if (googleToken) {
+      setToken(googleToken);
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+      Promise.resolve()
+        .then(refresh)
+        .then((res) => setPage(res.user.role === "Administrator" ? "dashboard" : "memberHome"))
+        .catch((e) => {
+          clearToken();
+          notify(e.message || "Google sign-in could not be completed.", "error");
+        })
+        .finally(() => setBooting(false));
       return;
     }
-    refresh()
+    if (googleError) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+      Promise.resolve().then(() => notify(googleError, "error"));
+    }
+    if (!getToken()) return;
+    Promise.resolve()
+      .then(refresh)
       .then((res) => setPage(res.user.role === "Administrator" ? "dashboard" : "memberHome"))
       .catch((e) => { if (e.status === 401) clearToken(); })
       .finally(() => setBooting(false));
-  }, [refresh]);
+  }, [refresh, notify]);
 
   const run = useCallback(async (fn) => {
     try {
@@ -2082,9 +2492,10 @@ export default function Home() {
 
   if (booting) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 text-slate-500">
+      <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-4 text-slate-500">
         <img src={logo} alt="DBA" className="h-16 w-auto" />
-        Loading DBA...
+        <Spinner className="h-6 w-6 text-emerald-700" />
+        <span>Loading DBA...</span>
       </div>
     );
   }
@@ -2092,6 +2503,13 @@ export default function Home() {
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-slate-50 text-[15px] leading-normal text-slate-900" style={{ fontFamily: "'Figtree', 'Segoe UI', system-ui, sans-serif" }}>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap'); html{scroll-behavior:smooth} @media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}`}</style>
+
+      {pendingRequests > 0 && (
+        <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-[65] flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-lg">
+          <Spinner className="text-emerald-700" />
+          <span>Working...</span>
+        </div>
+      )}
 
       {toast && (
         <div role="status" className={`fixed right-4 top-4 z-[70] flex max-w-sm items-start gap-2.5 rounded-md px-4 py-3 text-sm font-semibold text-white shadow-lg ${toast.type === "error" ? "bg-[#ea580c]" : "bg-[#15803d]"}`}>

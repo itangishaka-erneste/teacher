@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 500" fill="none">
+  <defs>
+    <linearGradient id="panel" x1="75" y1="50" x2="564" y2="451" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D1FAE5"/>
+      <stop offset="1" stop-color="#A7F3D0"/>
+    </linearGradient>
+    <linearGradient id="wallet" x1="315" y1="181" x2="527" y2="380" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0F766E"/>
+      <stop offset="1" stop-color="#064E3B"/>
+    </linearGradient>
+    <linearGradient id="coin" x1="105" y1="304" x2="246" y2="394" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FDE68A"/>
+      <stop offset="1" stop-color="#F59E0B"/>
+    </linearGradient>
+    <filter id="shadow" x="48" y="24" width="546" height="454" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="16"/>
+      <feGaussianBlur stdDeviation="16"/>
+      <feComposite in2="hardAlpha" operator="out"/>
+      <feColorMatrix values="0 0 0 0 0.02 0 0 0 0 0.18 0 0 0 0 0.14 0 0 0 0.18 0"/>
+      <feBlend in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="80" y="48" width="480" height="382" rx="6" fill="url(#panel)"/>
+    <circle cx="494" cy="106" r="32" fill="#FCD34D" fill-opacity=".72"/>
+    <circle cx="132" cy="116" r="12" fill="#0F766E" fill-opacity=".16"/>
+    <circle cx="520" cy="358" r="15" fill="#0F766E" fill-opacity=".12"/>
+
+    <path d="M145 266 218 212l69 28 91-91 70 27" stroke="#0F766E" stroke-linecap="round" stroke-linejoin="round" stroke-width="12"/>
+    <path d="m423 176 28 0-5 28" stroke="#0F766E" stroke-linecap="round" stroke-linejoin="round" stroke-width="12"/>
+    <circle cx="145" cy="266" r="10" fill="#fff" stroke="#0F766E" stroke-width="8"/>
+    <circle cx="218" cy="212" r="10" fill="#fff" stroke="#0F766E" stroke-width="8"/>
+    <circle cx="287" cy="240" r="10" fill="#fff" stroke="#0F766E" stroke-width="8"/>
+    <circle cx="378" cy="149" r="10" fill="#fff" stroke="#0F766E" stroke-width="8"/>
+
+    <ellipse cx="187" cy="372" rx="75" ry="25" fill="#D97706"/>
+    <path d="M112 348c0 14 34 25 75 25s75-11 75-25v22c0 14-34 25-75 25s-75-11-75-25v-22Z" fill="#F59E0B"/>
+    <ellipse cx="187" cy="348" rx="75" ry="25" fill="#FDE68A"/>
+    <ellipse cx="187" cy="337" rx="75" ry="25" fill="#D97706"/>
+    <path d="M112 313c0 14 34 25 75 25s75-11 75-25v24c0 14-34 25-75 25s-75-11-75-25v-24Z" fill="#F59E0B"/>
+    <ellipse cx="187" cy="313" rx="75" ry="25" fill="url(#coin)"/>
+    <ellipse cx="187" cy="301" rx="75" ry="25" fill="#D97706"/>
+    <path d="M112 278c0 14 34 25 75 25s75-11 75-25v24c0 14-34 25-75 25s-75-11-75-25v-24Z" fill="#F59E0B"/>
+    <ellipse cx="187" cy="278" rx="75" ry="25" fill="#FDE68A"/>
+    <path d="M179 270v17m-11-13c0-5 5-8 12-8 7 0 12 3 12 8s-5 8-12 8c-7 0-12 3-12 8s5 8 12 8c7 0 12-3 12-8" stroke="#92400E" stroke-linecap="round" stroke-width="4"/>
+
+    <path d="m243 326 38-41c5-6 14-6 20 0l47 47c6 6 6 15 0 21l-33 34c-6 6-15 6-21 0l-51-40c-7-5-7-14 0-21Z" fill="#FBBF24" stroke="#fff" stroke-width="7"/>
+    <path d="m269 316 52 50m-28-67 52 50" stroke="#B45309" stroke-linecap="round" stroke-width="5"/>
+
+    <path d="M324 246c0-10 8-18 18-18h163c10 0 18 8 18 18v119c0 10-8 18-18 18H342c-10 0-18-8-18-18V246Z" fill="url(#wallet)" stroke="#fff" stroke-width="8"/>
+    <path d="M324 256h166c12 0 22 10 22 22v31h-76c-20 0-36-16-36-36v-14h-76v-3Z" fill="#115E59"/>
+    <path d="M436 278h91v55h-91c-15 0-27-12-27-27s12-28 27-28Z" fill="#FDE68A"/>
+    <circle cx="441" cy="305" r="7" fill="#92400E"/>
+    <path d="M353 340h39" stroke="#A7F3D0" stroke-linecap="round" stroke-width="7"/>
+
+    <rect x="152" y="100" width="164" height="62" rx="6" fill="#fff" fill-opacity=".88"/>
+    <circle cx="180" cy="131" r="15" fill="#DCFCE7"/>
+    <path d="M174 131h12m-6-6v12" stroke="#15803D" stroke-linecap="round" stroke-width="3"/>
+    <path d="M207 123h82M207 139h58" stroke="#0F766E" stroke-linecap="round" stroke-width="7"/>
+  </g>
+</svg>

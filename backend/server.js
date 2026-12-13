@@ -10,11 +10,15 @@
  *   JWT_SECRET=a-long-random-string
  *   ADMIN_USERNAME=admin
  *   ADMIN_PASSWORD="choose-a-strong-password"   (quote it if it contains #)
- *   RESET_ADMIN=false                           (set true once to force-reset the admin password)
+ *   RESET_ADMIN=false                           (set true once to force-reset after initial sync)
+ *   GOOGLE_CLIENT_ID=your-google-oauth-client-id
+ *   GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
+ *   GOOGLE_REDIRECT_URI=https://your-api.example.com/api/auth/google/callback
+ *   GOOGLE_ADMIN_EMAIL=admin@example.com
  *   CLIENT_ORIGIN=https://your-frontend.vercel.app,http://localhost:5173   (use * to allow all)
  *   PORT=5000
  */
-require("dotenv").config();
+require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 
 const express = require("express");
 const cors = require("cors");
@@ -38,6 +42,11 @@ const {
   CLIENT_ORIGIN = "http://localhost:5173",
   ADMIN_USERNAME = "admin",
   ADMIN_PASSWORD,
+  GOOGLE_CLIENT_ID,
+  GOOGLE_CLIENT_SECRET,
+  GOOGLE_REDIRECT_URI,
+  GOOGLE_ADMIN_EMAIL,
+  GOOGLE_ADMIN_USERNAME = ADMIN_USERNAME,
 } = process.env;
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -142,12 +151,43 @@ const mapSaving = (r) => ({
   memberId: r.member_id,
   month: r.month,
   paymentDate: r.payment_date,
+  paymentTime: r.payment_time ? String(r.payment_time).slice(0, 5) : "",
   umugabane: r.umugabane,
   ubwizigame: r.ubwizigame,
   normalSaving: r.normal_saving,
   penalty: r.penalty,
   totalReceived: r.total_received,
 });
+const mapSupportThread = (thread, messages) => ({
+  id: thread.id,
+  memberId: thread.member_id,
+  subject: thread.subject,
+  status: thread.status,
+  createdAt: thread.created_at,
+  updatedAt: thread.updated_at,
+  messages: messages.filter((message) => message.thread_id === thread.id).map((message) => ({
+    id: message.id,
+    senderRole: message.sender_role,
+    message: message.message,
+    createdAt: message.created_at,
+  })),
+});
+
+async function loadSupportThreads(memberId) {
+  const params = memberId === undefined ? [] : [memberId];
+  const filter = memberId === undefined ? "" : "WHERE member_id = $1";
+  const [threads, messages] = await Promise.all([
+    pool.query(`SELECT * FROM support_threads ${filter} ORDER BY updated_at DESC, id DESC`, params),
+    pool.query(
+      `SELECT m.* FROM support_messages m
+       JOIN support_threads t ON t.id = m.thread_id
+       ${memberId === undefined ? "" : "WHERE t.member_id = $1"}
+       ORDER BY m.created_at, m.id`,
+      params
+    ),
+  ]);
+  return threads.rows.map((thread) => mapSupportThread(thread, messages.rows));
+}
 const mapIngoboka = (r) => ({
   id: r.id,
   memberId: r.member_id,
@@ -230,6 +270,11 @@ CREATE TABLE IF NOT EXISTS admin_users (
   role TEXT NOT NULL DEFAULT 'Administrator'
 );
 
+CREATE TABLE IF NOT EXISTS dba_admin_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS members (
   id SERIAL PRIMARY KEY,
   registration_number TEXT NOT NULL UNIQUE
@@ -254,13 +299,16 @@ CREATE TABLE IF NOT EXISTS savings (
   member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
   month TEXT NOT NULL,
   payment_date DATE NOT NULL,
+  payment_time TIME,
   umugabane INTEGER NOT NULL DEFAULT 1,
   ubwizigame INTEGER NOT NULL DEFAULT 0,
   normal_saving BIGINT NOT NULL DEFAULT 0,
   penalty BIGINT NOT NULL DEFAULT 0,
-  total_received BIGINT NOT NULL DEFAULT 0,
-  CONSTRAINT savings_member_month_key UNIQUE (member_id, month)
+  total_received BIGINT NOT NULL DEFAULT 0
 );
+
+ALTER TABLE savings ADD COLUMN IF NOT EXISTS payment_time TIME;
+ALTER TABLE savings DROP CONSTRAINT IF EXISTS savings_member_month_key;
 
 CREATE TABLE IF NOT EXISTS ingoboka (
   id SERIAL PRIMARY KEY,
@@ -299,6 +347,23 @@ CREATE TABLE IF NOT EXISTS expenses (
   expense_date DATE NOT NULL,
   description TEXT DEFAULT '',
   recorded_by TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS support_threads (
+  id SERIAL PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  subject TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id SERIAL PRIMARY KEY,
+  thread_id INTEGER NOT NULL REFERENCES support_threads(id) ON DELETE CASCADE,
+  sender_role TEXT NOT NULL CHECK (sender_role IN ('Member', 'Administrator')),
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `;
 
@@ -387,6 +452,99 @@ r.post("/auth/login", authLimiter, h(async (req, res) => {
   res.json({ token: sign({ role: "Member", sub: m.id }), role: "Member", name: m.full_name });
 }));
 
+r.get("/auth/google", (req, res) => {
+  const role = req.query.role === "Administrator" ? "Administrator" : "Member";
+  const frontendOrigin = origins.find((origin) => origin !== "*") || "http://localhost:5173";
+  const redirectToFrontend = (error) =>
+    res.redirect(`${frontendOrigin}/#google_error=${encodeURIComponent(error)}`);
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !GOOGLE_REDIRECT_URI) {
+    return redirectToFrontend("Google sign-in is not configured. Add the Google OAuth environment variables.");
+  }
+  if (role === "Administrator" && !GOOGLE_ADMIN_EMAIL) {
+    return redirectToFrontend("Google sign-in is not enabled for administrators.");
+  }
+
+  const state = sign({ purpose: "google_oauth", role }, { expiresIn: "10m" });
+  const authorization = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authorization.search = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: GOOGLE_REDIRECT_URI,
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+    prompt: "select_account",
+  }).toString();
+  res.redirect(authorization.toString());
+});
+
+r.get("/auth/google/callback", h(async (req, res) => {
+  const frontendOrigin = origins.find((origin) => origin !== "*") || "http://localhost:5173";
+  const redirectToFrontend = (error) =>
+    res.redirect(`${frontendOrigin}/#google_error=${encodeURIComponent(error)}`);
+  if (req.query.error) return redirectToFrontend("Google sign-in was cancelled.");
+  if (typeof req.query.code !== "string" || typeof req.query.state !== "string")
+    return redirectToFrontend("Google sign-in could not be completed. Please try again.");
+
+  let state;
+  try {
+    state = jwt.verify(req.query.state, JWT_SECRET);
+  } catch {
+    return redirectToFrontend("Google sign-in expired. Please try again.");
+  }
+  if (state.purpose !== "google_oauth" || !["Member", "Administrator"].includes(state.role))
+    return redirectToFrontend("Google sign-in could not be verified. Please try again.");
+
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code: req.query.code,
+      client_id: GOOGLE_CLIENT_ID,
+      client_secret: GOOGLE_CLIENT_SECRET,
+      redirect_uri: GOOGLE_REDIRECT_URI,
+      grant_type: "authorization_code",
+    }),
+  });
+  if (!tokenResponse.ok) return redirectToFrontend("Google could not verify this sign-in. Please try again.");
+  const tokenData = await tokenResponse.json();
+  const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+    headers: { Authorization: `Bearer ${tokenData.access_token}` },
+  });
+  if (!profileResponse.ok) return redirectToFrontend("Google could not verify this sign-in. Please try again.");
+  const profile = await profileResponse.json();
+  if (profile.email_verified !== true || typeof profile.email !== "string")
+    return redirectToFrontend("Use a Google account with a verified email address.");
+
+  let session;
+  let name;
+  if (state.role === "Administrator") {
+    if (profile.email.toLowerCase() !== GOOGLE_ADMIN_EMAIL.toLowerCase())
+      return redirectToFrontend("This Google account is not authorized for administrator access.");
+    const admin = (await pool.query(
+      "SELECT id, username FROM admin_users WHERE LOWER(username) = LOWER($1)",
+      [GOOGLE_ADMIN_USERNAME || ADMIN_USERNAME]
+    )).rows[0];
+    if (!admin) return redirectToFrontend("The configured administrator account was not found.");
+    session = { role: "Administrator", sub: admin.id, username: admin.username };
+    name = admin.username;
+  } else {
+    const members = await pool.query(
+      "SELECT id, full_name FROM members WHERE LOWER(email) = LOWER($1)",
+      [profile.email]
+    );
+    if (members.rows.length !== 1)
+      return redirectToFrontend(
+        members.rows.length ? "This email belongs to more than one member account." : "No member account uses this Google email."
+      );
+    session = { role: "Member", sub: members.rows[0].id };
+    name = members.rows[0].full_name;
+  }
+
+  const accessToken = sign(session);
+  const fragment = new URLSearchParams({ google_token: accessToken, google_name: name });
+  res.redirect(`${frontendOrigin}/#${fragment}`);
+}));
+
 r.post("/auth/register", authLimiter, h(async (req, res) => {
   const fullName = text(req.body.fullName, 120);
   const phone = text(req.body.phone, 30);
@@ -422,7 +580,7 @@ r.post("/auth/register", authLimiter, h(async (req, res) => {
 // =====================================================
 r.get("/bootstrap", auth(), h(async (req, res) => {
   if (req.user.role === "Administrator") {
-    const [admins, members, savings, ing, loans, reps, exps] = await Promise.all([
+    const [admins, members, savings, ing, loans, reps, exps, supportThreads] = await Promise.all([
       pool.query("SELECT id, username, role FROM admin_users ORDER BY id"),
       pool.query(`SELECT ${MEMBER_COLS} FROM members ORDER BY id`),
       pool.query("SELECT * FROM savings ORDER BY payment_date DESC, id DESC"),
@@ -430,6 +588,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
       pool.query("SELECT * FROM loans ORDER BY id DESC"),
       pool.query("SELECT * FROM repayments ORDER BY payment_date DESC, id DESC"),
       pool.query("SELECT * FROM expenses ORDER BY expense_date DESC, id DESC"),
+      loadSupportThreads(),
     ]);
     const me = admins.rows.find((a) => a.id === req.user.sub);
     if (!me) throw new HttpError(401, "Account no longer exists.");
@@ -443,6 +602,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
         loans: loans.rows.map(mapLoan),
         repayments: reps.rows.map(mapRepayment),
         expenses: exps.rows.map(mapExpense),
+        supportThreads,
       },
     });
   }
@@ -450,7 +610,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
   const mid = req.user.sub;
   const me = await pool.query(`SELECT ${MEMBER_COLS}, passport_photo FROM members WHERE id = $1`, [mid]);
   if (!me.rows[0]) throw new HttpError(401, "Account no longer exists.");
-  const [savings, ing, loans, reps] = await Promise.all([
+  const [savings, ing, loans, reps, supportThreads] = await Promise.all([
     pool.query("SELECT * FROM savings WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
     pool.query("SELECT * FROM ingoboka WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
     pool.query("SELECT * FROM loans WHERE member_id = $1 ORDER BY id DESC", [mid]),
@@ -459,6 +619,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
         WHERE l.member_id = $1 ORDER BY rp.payment_date DESC, rp.id DESC`,
       [mid]
     ),
+    loadSupportThreads(mid),
   ]);
   const member = mapMember(me.rows[0], me.rows[0].passport_photo || "");
   res.json({
@@ -471,6 +632,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
       loans: loans.rows.map(mapLoan),
       repayments: reps.rows.map(mapRepayment),
       expenses: [],
+      supportThreads,
     },
   });
 }));
@@ -540,18 +702,25 @@ r.post("/savings", auth("Administrator"), h(async (req, res) => {
   const { month, paymentDate } = req.body;
   if (!isMonth(month)) throw new HttpError(400, "Payment month is invalid.");
   if (!isDate(paymentDate)) throw new HttpError(400, "Payment date is invalid.");
+  const paymentTime = req.body.paymentTime || new Date().toTimeString().slice(0, 5);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(paymentTime))
+    throw new HttpError(400, "Payment time is invalid.");
 
   const m = (await pool.query("SELECT id, umugabane, ubwizigame FROM members WHERE id = $1", [memberId])).rows[0];
   if (!m) throw new HttpError(404, "Member not found.");
 
-  const normal = m.umugabane * UMUGABANE_VALUE + m.ubwizigame * UBWIZIGAME_VALUE;
+  const normal = int(
+    req.body.amount ?? m.umugabane * UMUGABANE_VALUE + m.ubwizigame * UBWIZIGAME_VALUE,
+    "Savings amount",
+    { min: 1 }
+  );
   const day = Number(String(paymentDate).slice(8, 10));
   const penalty = day > PENALTY_AFTER_DAY ? Math.round(normal * PENALTY_RATE) : 0;
 
   const { rows } = await pool.query(
-    `INSERT INTO savings (member_id, month, payment_date, umugabane, ubwizigame, normal_saving, penalty, total_received)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [memberId, month, paymentDate, m.umugabane, m.ubwizigame, normal, penalty, normal + penalty]
+    `INSERT INTO savings (member_id, month, payment_date, payment_time, umugabane, ubwizigame, normal_saving, penalty, total_received)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [memberId, month, paymentDate, paymentTime, m.umugabane, m.ubwizigame, normal, penalty, normal + penalty]
   );
   res.status(201).json({ saving: mapSaving(rows[0]) });
 }));
@@ -682,16 +851,18 @@ r.post("/admin/password", auth("Administrator"), h(async (req, res) => {
 const BACKUP_TABLES = {
   members: ["id", "registration_number", "full_name", "phone", "email", "national_id", "umugabane",
     "ubwizigame", "password_hash", "adherence_month", "registered", "passport_photo", "address", "next_of_kin"],
-  savings: ["id", "member_id", "month", "payment_date", "umugabane", "ubwizigame",
+  savings: ["id", "member_id", "month", "payment_date", "payment_time", "umugabane", "ubwizigame",
     "normal_saving", "penalty", "total_received"],
   ingoboka: ["id", "member_id", "month", "payment_date", "amount"],
   loans: ["id", "member_id", "principal", "months", "rate", "purpose", "bank_name",
     "bank_account", "application_date", "approved_date", "status"],
   repayments: ["id", "loan_id", "principal_paid", "interest_paid", "payment_date"],
   expenses: ["id", "category", "amount", "expense_date", "description", "recorded_by"],
+  support_threads: ["id", "member_id", "subject", "status", "created_at", "updated_at"],
+  support_messages: ["id", "thread_id", "sender_role", "message", "created_at"],
 };
 const JSON_COLS = new Set(["address", "next_of_kin"]);
-const TABLE_ORDER = ["members", "savings", "ingoboka", "loans", "repayments", "expenses"];
+const TABLE_ORDER = ["members", "savings", "ingoboka", "loans", "repayments", "expenses", "support_threads", "support_messages"];
 
 r.get("/admin/backup", auth("Administrator"), h(async (req, res) => {
   const tables = {};
@@ -699,15 +870,22 @@ r.get("/admin/backup", auth("Administrator"), h(async (req, res) => {
     const out = await pool.query(`SELECT ${BACKUP_TABLES[t].join(", ")} FROM ${t} ORDER BY id`);
     tables[t] = out.rows;
   }
-  res.json({ app: "dba-tontine", version: 2, exportedAt: new Date().toISOString(), tables });
+  res.json({ app: "dba-tontine", version: 3, exportedAt: new Date().toISOString(), tables });
 }));
 
 r.post("/admin/restore", auth("Administrator"), h(async (req, res) => {
   const b = req.body;
   if (!b || b.app !== "dba-tontine" || !b.tables)
     throw new HttpError(400, "This is not a valid DBA backup file.");
-  for (const t of TABLE_ORDER)
+  for (const t of TABLE_ORDER.filter((table) => !["support_threads", "support_messages"].includes(table)))
     if (!Array.isArray(b.tables[t])) throw new HttpError(400, `Backup is missing the "${t}" table.`);
+  const backupTables = {
+    ...b.tables,
+    support_threads: b.tables.support_threads || [],
+    support_messages: b.tables.support_messages || [],
+  };
+  for (const t of ["support_threads", "support_messages"])
+    if (!Array.isArray(backupTables[t])) throw new HttpError(400, `Backup "${t}" data must be an array.`);
 
   try {
     await tx(async (c) => {
@@ -716,10 +894,10 @@ r.post("/admin/restore", auth("Administrator"), h(async (req, res) => {
       for (const t of TABLE_ORDER) {
         // older backups have no registration_number: let the database generate it
         const cols = BACKUP_TABLES[t].filter(
-          (col) => !(t === "members" && col === "registration_number" && !b.tables[t].every((row) => row.registration_number))
+          (col) => !(t === "members" && col === "registration_number" && !backupTables[t].every((row) => row.registration_number))
         );
         const sql = `INSERT INTO ${t} (${cols.join(", ")}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(", ")})`;
-        for (const row of b.tables[t]) {
+        for (const row of backupTables[t]) {
           await c.query(
             sql,
             cols.map((col) => {
@@ -804,6 +982,72 @@ r.post("/member/password", auth("Member"), h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+r.post("/member/support", auth("Member"), h(async (req, res) => {
+  const subject = text(req.body.subject, 120);
+  const message = text(req.body.message, 5000);
+  if (!subject || !message) throw new HttpError(400, "Add a subject and describe the problem.");
+  const thread = await tx(async (c) => {
+    const created = (await c.query(
+      "INSERT INTO support_threads (member_id, subject) VALUES ($1,$2) RETURNING *",
+      [req.user.sub, subject]
+    )).rows[0];
+    await c.query(
+      "INSERT INTO support_messages (thread_id, sender_role, message) VALUES ($1,'Member',$2)",
+      [created.id, message]
+    );
+    return created;
+  });
+  res.status(201).json({ thread: thread.id });
+}));
+
+r.post("/member/support/:id/replies", auth("Member"), h(async (req, res) => {
+  const id = int(req.params.id, "Support request", { min: 1 });
+  const message = text(req.body.message, 5000);
+  if (!message) throw new HttpError(400, "Write a message before sending.");
+  await tx(async (c) => {
+    const thread = (await c.query(
+      "SELECT id, status FROM support_threads WHERE id = $1 AND member_id = $2 FOR UPDATE",
+      [id, req.user.sub]
+    )).rows[0];
+    if (!thread) throw new HttpError(404, "Support request not found.");
+    if (thread.status === "closed") throw new HttpError(400, "This request is closed. Please create a new request.");
+    await c.query(
+      "INSERT INTO support_messages (thread_id, sender_role, message) VALUES ($1,'Member',$2)",
+      [id, message]
+    );
+    await c.query("UPDATE support_threads SET updated_at = NOW() WHERE id = $1", [id]);
+  });
+  res.json({ ok: true });
+}));
+
+r.post("/admin/support/:id/replies", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Support request", { min: 1 });
+  const message = text(req.body.message, 5000);
+  if (!message) throw new HttpError(400, "Write a message before sending.");
+  await tx(async (c) => {
+    const thread = (await c.query("SELECT id FROM support_threads WHERE id = $1 FOR UPDATE", [id])).rows[0];
+    if (!thread) throw new HttpError(404, "Support request not found.");
+    await c.query(
+      "INSERT INTO support_messages (thread_id, sender_role, message) VALUES ($1,'Administrator',$2)",
+      [id, message]
+    );
+    await c.query("UPDATE support_threads SET status = 'open', updated_at = NOW() WHERE id = $1", [id]);
+  });
+  res.json({ ok: true });
+}));
+
+r.put("/admin/support/:id/status", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Support request", { min: 1 });
+  if (!["open", "closed"].includes(req.body.status))
+    throw new HttpError(400, "Choose an open or closed status.");
+  const result = await pool.query(
+    "UPDATE support_threads SET status = $1, updated_at = NOW() WHERE id = $2",
+    [req.body.status, id]
+  );
+  if (!result.rowCount) throw new HttpError(404, "Support request not found.");
+  res.json({ ok: true });
+}));
+
 r.post("/member/loans", auth("Member"), h(async (req, res) => {
   const principal = int(req.body.amount, "Loan amount", { min: 1 });
   const months = int(req.body.months || 6, "Loan period", { min: 1, max: 120 });
@@ -839,8 +1083,6 @@ app.use((err, req, res, next) => {
     const msg =
       err.constraint === "members_phone_key"
         ? "This phone number is already registered."
-        : err.constraint === "savings_member_month_key"
-        ? "Savings for this member and month are already recorded."
         : "This record already exists.";
     return res.status(409).json({ error: msg });
   }
@@ -860,26 +1102,58 @@ async function prepareDatabase(attempt = 1) {
     const adminUser = String(ADMIN_USERNAME || "admin").trim();
     const adminPass = String(ADMIN_PASSWORD || "").trim();
     const forceReset = String(process.env.RESET_ADMIN || "").trim().toLowerCase() === "true";
+    let credentialsWereInitialized = false;
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SELECT pg_advisory_xact_lock($1)", [840216]);
+      const { rows: setup } = await c.query(
+        "SELECT value FROM dba_admin_settings WHERE key = 'admin_credentials_initialized'"
+      );
+      credentialsWereInitialized = setup.length > 0;
+      const shouldSync = forceReset || setup.length === 0;
+
+      if (adminPass && shouldSync) {
+        const hash = await bcrypt.hash(adminPass, 10);
+        const upd = await c.query(
+          "UPDATE admin_users SET password_hash = $1 WHERE LOWER(username) = LOWER($2)",
+          [hash, adminUser]
+        );
+        if (upd.rowCount === 0) {
+          await c.query(
+            "INSERT INTO admin_users (username, password_hash, role) VALUES ($1,$2,'Administrator')",
+            [adminUser, hash]
+          );
+          console.log(`Administrator "${adminUser}" created from environment.`);
+        } else {
+          console.log(`Administrator "${adminUser}" credentials synced from environment.`);
+        }
+        await c.query(
+          `INSERT INTO dba_admin_settings (key, value)
+           VALUES ('admin_credentials_initialized', 'true')
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+        );
+      }
+      await c.query("COMMIT");
+    } catch (e) {
+      try {
+        await c.query("ROLLBACK");
+      } catch (_) {
+        /* Preserve the original initialization error. */
+      }
+      throw e;
+    } finally {
+      c.release();
+    }
 
     const { rows } = await pool.query("SELECT COUNT(*)::int AS n FROM admin_users");
-
-    if (adminPass && (rows[0].n === 0 || forceReset)) {
-      const hash = await bcrypt.hash(adminPass, 10);
-      const upd = await pool.query(
-        "UPDATE admin_users SET password_hash = $1 WHERE LOWER(username) = LOWER($2)",
-        [hash, adminUser]
-      );
-      if (upd.rowCount === 0) {
-        await pool.query(
-          "INSERT INTO admin_users (username, password_hash, role) VALUES ($1,$2,'Administrator')",
-          [adminUser, hash]
-        );
-        console.log(`Administrator "${adminUser}" created.`);
-      } else {
-        console.log(`Administrator "${adminUser}" password reset from environment.`);
-      }
-    } else if (rows[0].n === 0) {
+    if (!adminPass && rows[0].n === 0) {
       console.warn("No admin exists and ADMIN_PASSWORD is not set - set it and restart.");
+    } else if (adminPass && credentialsWereInitialized && !forceReset) {
+      console.warn(
+        "ADMIN_PASSWORD is set, but the existing admin password was not changed. " +
+          "Set RESET_ADMIN=true and restart once to sync it."
+      );
     }
 
     const list = await pool.query("SELECT username FROM admin_users ORDER BY id");
