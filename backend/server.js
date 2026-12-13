@@ -766,3 +766,6 @@ ensureAdmin().then(() => {
 });
 
 process.on("SIGTERM", () => pool.end().finally(() => process.exit(0)));
+app.get("/", (req, res) => {
+  res.send("Teacher API is running successfully!");
+});
