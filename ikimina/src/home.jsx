@@ -627,8 +627,11 @@ function Landing({ t, openAuth }) {
             <div className="absolute -inset-4 rounded-md bg-emerald-200/10 blur-2xl" />
             <div className="relative rounded-md border border-white/20 bg-white/10 p-4 shadow-2xl shadow-slate-950/25 backdrop-blur-xl sm:p-5">
               <div className="flex flex-col items-center gap-4 text-center">
-                <div className="savings-art-float flex h-32 w-full items-center justify-center overflow-hidden rounded-md border border-white/20 bg-gradient-to-br from-amber-100/15 via-emerald-100/15 to-teal-200/15 p-3 shadow-lg shadow-slate-950/20 sm:h-40">
-                  <img src={savingsHero} alt="Savings community illustration" className="h-full w-full object-contain" />
+                <div className="relative mt-8 flex h-32 w-full items-center justify-center overflow-visible rounded-md border border-white/20 bg-gradient-to-br from-amber-100/15 via-emerald-100/15 to-teal-200/15 shadow-lg shadow-slate-950/20 sm:h-40">
+                  <div className="absolute -top-10 left-1/2 h-28 w-28 -translate-x-1/2 rounded-full bg-amber-300/50 blur-xl sm:-top-14 sm:h-36 sm:w-36" />
+                  <div className="absolute -top-10 left-1/2 z-10 flex h-28 w-28 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white/30 bg-gradient-to-br from-white/25 via-emerald-100/20 to-teal-200/30 shadow-xl shadow-emerald-950/30 backdrop-blur-md sm:-top-14 sm:h-36 sm:w-36 sm:border-[5px]">
+                    <Users className="h-12 w-12 text-white sm:h-16 sm:w-16" strokeWidth={1.8} />
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <p className="text-base font-bold tracking-tight text-white sm:text-lg">Member savings overview</p>
@@ -2334,7 +2337,7 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
                   setPage(id);
                   setWorkspaceMenuOpen(false);
                 }}
-                className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2.5 text-left transition ${active.id === id ? "bg-emerald-50 text-emerald-900" : "text-slate-700 hover:bg-slate-50"}`}
+                className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2.5 text-left transition ${active.id === id ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-emerald-700 hover:text-white"}`}
               >
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${active.id === id ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600"}`}>
                   <Icon className="h-4 w-4" />
@@ -2376,7 +2379,7 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
           {!isAdmin && !member ? (
             <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Your member record could not be found. Please sign in again.</p>
           ) : (
-            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={setSecret} setPage={setPage} />
+            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={setSecret} />
           )}
         </section>
       </div>
