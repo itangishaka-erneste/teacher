@@ -393,10 +393,10 @@ function Spinner({ className = "" }) {
 function Field({ label, as: Tag = "input", className = "", children, ...props }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-sm font-semibold text-slate-700">{label}</span>
+      <span className="mb-1 block text-[13px] font-semibold text-slate-700">{label}</span>
       <Tag
         {...props}
-        className={`w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15 read-only:bg-slate-100 ${className}`}
+        className={`w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15 read-only:bg-slate-100 ${className}`}
       >
         {children}
       </Tag>
@@ -447,7 +447,7 @@ function SearchBox({ value, onChange, placeholder }) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-md border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-[#0038a8] focus:outline-none focus:ring-2 focus:ring-[#0038a8]/20"
+        className="w-full rounded-md border border-slate-300 py-1.5 pl-9 pr-3 text-sm focus:border-[#0038a8] focus:outline-none focus:ring-2 focus:ring-[#0038a8]/20"
       />
     </div>
   );
@@ -552,8 +552,8 @@ function Section({ id, soft, children }) {
 function Heading({ title, sub }) {
   return (
     <div className="mb-10 max-w-2xl">
-      <h2 className="text-2xl font-bold leading-tight text-[#0038a8] sm:text-3xl">{title}</h2>
-      {sub && <p className="mt-3 text-base leading-relaxed text-slate-600">{sub}</p>}
+      <h2 className="text-xl font-bold leading-tight text-[#0038a8] sm:text-2xl">{title}</h2>
+      {sub && <p className="mt-3 text-sm leading-relaxed text-slate-600">{sub}</p>}
     </div>
   );
 }
@@ -611,8 +611,8 @@ function Landing({ t, openAuth }) {
             <span className="inline-flex items-center gap-2 rounded-md border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-emerald-100">
               <span className="h-2 w-2 rounded-md bg-amber-300" /> DBA savings community
             </span>
-            <h1 className="mt-6 text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">{t.heroTitle}</h1>
-            <p className="mt-5 max-w-xl text-base leading-7 text-emerald-50/90 sm:text-lg">{t.heroSub}</p>
+            <h1 className="mt-6 text-3xl font-bold leading-[1.12] tracking-tight sm:text-4xl lg:text-5xl">{t.heroTitle}</h1>
+            <p className="mt-5 max-w-xl text-sm leading-6 text-emerald-50/90 sm:text-base">{t.heroSub}</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Btn variant="success" size="lg" className="rounded-md bg-amber-400 text-slate-950 hover:bg-amber-300" onClick={() => openAuth("register")}>{t.cta1} <ArrowRight className="h-4 w-4" /></Btn>
               <button type="button" onClick={() => openAuth("login")} className="inline-flex items-center justify-center rounded-md border border-white/25 bg-white/10 px-6 py-3 text-base font-semibold text-white backdrop-blur transition hover:bg-white/15">{t.login}</button>
@@ -693,8 +693,8 @@ function Landing({ t, openAuth }) {
       <Section id="business">
         <div className="mb-10 flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-2xl">
-            <h2 className="text-2xl font-bold leading-tight text-[#0038a8] sm:text-3xl">{t.featTitle}</h2>
-            <p className="mt-3 text-base leading-relaxed text-slate-600">{t.featSub}</p>
+            <h2 className="text-xl font-bold leading-tight text-[#0038a8] sm:text-2xl">{t.featTitle}</h2>
+            <p className="mt-3 text-sm leading-relaxed text-slate-600">{t.featSub}</p>
           </div>
           <Btn onClick={() => openAuth("login")}>{t.portal}</Btn>
         </div>
@@ -712,9 +712,9 @@ function Landing({ t, openAuth }) {
         <Heading title={t.calcTitle} sub={t.calcSub} />
         <Card title="Loan calculator">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Loan amount (RWF)" type="number" min={0} value={principal} onChange={(e) => setPrincipal(e.target.value)} />
-            <Field label="Loan tenure (months)" type="number" min={1} max={60} value={tenure} onChange={(e) => setTenure(e.target.value)} />
-            <Field label="Rate (%) per month" type="number" min={0} step="0.5" value={ratePct} onChange={(e) => setRatePct(e.target.value)} />
+            <Field label="Loan amount (RWF)" type="number" min={0} value={principal} onChange={(e) => setPrincipal(e.target.value)} placeholder="e.g. 300000" />
+            <Field label="Loan tenure (months)" type="number" min={1} max={60} value={tenure} onChange={(e) => setTenure(e.target.value)} placeholder="e.g. 6" />
+            <Field label="Rate (%) per month" type="number" min={0} step="0.5" value={ratePct} onChange={(e) => setRatePct(e.target.value)} placeholder="e.g. 2" />
           </div>
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <Stat tone="green" label="Average monthly payment" value={money(loan.avg)} />
@@ -743,7 +743,7 @@ function Landing({ t, openAuth }) {
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <Card title={t.fxTitle}>
             <p className="mb-3 flex items-center gap-2 text-sm text-slate-500"><ArrowLeftRight className="h-4 w-4" /> Indicative rate: 1 USD is about {RWF_PER_USD.toLocaleString()} RWF</p>
-            <Field label="Amount (RWF)" type="number" min={0} value={fxRwf} onChange={(e) => setFxRwf(e.target.value)} />
+            <Field label="Amount (RWF)" type="number" min={0} value={fxRwf} onChange={(e) => setFxRwf(e.target.value)} placeholder="e.g. 138000" />
             <div className="mt-4 rounded-md border border-slate-200 p-3">
               <span className="block text-sm text-slate-500">You get (USD)</span>
               <strong className="text-2xl text-[#15803d]">${usd}</strong>
@@ -762,8 +762,8 @@ function Landing({ t, openAuth }) {
       <Section id="about">
         <div className="grid items-center gap-10 lg:grid-cols-2">
           <div>
-            <h2 className="text-2xl font-bold leading-tight text-[#0038a8] sm:text-3xl">{t.aboutTitle}</h2>
-            <p className="mt-4 text-base leading-relaxed text-slate-600">{t.aboutText}</p>
+            <h2 className="text-xl font-bold leading-tight text-[#0038a8] sm:text-2xl">{t.aboutTitle}</h2>
+            <p className="mt-4 text-sm leading-relaxed text-slate-600">{t.aboutText}</p>
           </div>
           <ul className="space-y-3">
             {t.aboutPoints.map((p) => (
@@ -776,7 +776,7 @@ function Landing({ t, openAuth }) {
       </Section>
 
       <Section id="faq" soft>
-        <h2 className="mb-8 text-2xl font-bold text-[#0038a8] sm:text-3xl">{t.faqTitle}</h2>
+        <h2 className="mb-8 text-xl font-bold text-[#0038a8] sm:text-2xl">{t.faqTitle}</h2>
         <div className="max-w-3xl space-y-2">
           {t.faqs.map(([q, a], i) => {
             const isOpen = openFaq === i;
@@ -797,7 +797,7 @@ function Landing({ t, openAuth }) {
       <section id="contact" className="scroll-mt-20 bg-[#15803d] py-16 text-white">
         <div className="mx-auto grid max-w-6xl gap-10 px-5 sm:px-8 lg:grid-cols-2">
           <div>
-            <h2 className="text-2xl font-bold">{t.appTitle}</h2>
+            <h2 className="text-xl font-bold">{t.appTitle}</h2>
             <p className="mt-3 text-white/90">{t.appSub}</p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Btn variant="light" onClick={() => openAuth("login")}>{t.login}</Btn>
@@ -1038,8 +1038,8 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
               </div>
               <GoogleSignInButton role={role} />
               <div className="flex items-center gap-3 text-xs font-medium text-slate-400"><span className="h-px flex-1 bg-slate-200" />or use your password<span className="h-px flex-1 bg-slate-200" /></div>
-              <Field label={role === "Administrator" ? "Admin username" : "Member ID (e.g. DBA001) or phone"} value={loginId} onChange={(e) => setLoginId(e.target.value)} autoComplete="username" required />
-              <Field label="Password" type="password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} autoComplete="current-password" required />
+              <Field label={role === "Administrator" ? "Admin username" : "Member ID (e.g. DBA001) or phone"} value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder={role === "Administrator" ? "Enter your username" : "e.g. DBA001 or 0788000000"} autoComplete="username" required />
+              <Field label="Password" type="password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="Enter your password" autoComplete="current-password" required />
               <Btn type="submit" variant="success" className="w-full rounded-md py-3" loading={busy}>{busy ? "Signing in..." : "Sign in"}</Btn>
               <p className="text-center text-sm text-slate-600">
                 New here?{" "}
@@ -1049,16 +1049,16 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
           ) : (
             <form onSubmit={submit} className="space-y-4">
               <p className="text-sm text-slate-500">Start your member account with DBA.</p>
-              <Field label="Full names" value={signup.fullName} onChange={setS("fullName")} required />
+              <Field label="Full names" value={signup.fullName} onChange={setS("fullName")} placeholder="e.g. Habimana Jean" required />
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Phone number" value={signup.phone} onChange={setS("phone")} placeholder="078..." required />
-                <Field label="Email (optional)" type="email" value={signup.email} onChange={setS("email")} />
+                <Field label="Email (optional)" type="email" value={signup.email} onChange={setS("email")} placeholder="e.g. jean@example.com" />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="National ID (optional)" value={signup.nationalId} onChange={setS("nationalId")} />
+                <Field label="National ID (optional)" value={signup.nationalId} onChange={setS("nationalId")} placeholder="Enter national ID" />
                 <UbwizigameSelect value={signup.ubwizigame} onChange={setS("ubwizigame")} />
               </div>
-              <Field label="Password (min 6 characters)" type="password" value={signup.password} onChange={setS("password")} autoComplete="new-password" minLength={6} required />
+              <Field label="Password (min 6 characters)" type="password" value={signup.password} onChange={setS("password")} placeholder="Create a password" autoComplete="new-password" minLength={6} required />
               <Btn type="submit" variant="danger" className="w-full rounded-md py-3" loading={busy}>{busy ? "Creating account..." : "Open member account"}</Btn>
               <p className="text-center text-sm text-slate-600">
                 Already a member?{" "}
@@ -1170,13 +1170,13 @@ function MemberForm({ initial, onSubmit, onClose, busy }) {
       <Field label="Full names" value={f.fullName} onChange={set("fullName")} placeholder="e.g. Habimana Jean" required />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Phone number" value={f.phone} onChange={set("phone")} placeholder="0788000000" required />
-        <Field label="Email (optional)" type="email" value={f.email} onChange={set("email")} />
+        <Field label="Email (optional)" type="email" value={f.email} onChange={set("email")} placeholder="e.g. jean@example.com" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="National ID (optional)" value={f.nationalId} onChange={set("nationalId")} />
+        <Field label="National ID (optional)" value={f.nationalId} onChange={set("nationalId")} placeholder="Enter national ID" />
         <UbwizigameSelect value={f.ubwizigame} onChange={set("ubwizigame")} />
       </div>
-      {!isEdit && <Field label="Password (leave empty to generate one)" value={f.password} onChange={set("password")} />}
+      {!isEdit && <Field label="Password (leave empty to generate one)" value={f.password} onChange={set("password")} placeholder="Optional" />}
       <Note tone="green">
         Monthly total including Ingoboka: <strong>{money(UMUGABANE_VALUE + Number(f.ubwizigame) * UBWIZIGAME_VALUE + INGOBOKA_VALUE)}</strong>
       </Note>
@@ -1520,10 +1520,10 @@ function AdminLoans({ calc, data, run, notify }) {
           <div className="space-y-4">
             <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={set("memberId")} />
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Loan amount (RWF)" type="number" min={1} value={form.amount} onChange={set("amount")} required />
-              <Field label="Period (months)" type="number" min={1} max={60} value={form.months} onChange={set("months")} required />
+              <Field label="Loan amount (RWF)" type="number" min={1} value={form.amount} onChange={set("amount")} placeholder="Enter amount" required />
+              <Field label="Period (months)" type="number" min={1} max={60} value={form.months} onChange={set("months")} placeholder="e.g. 6" required />
             </div>
-            <Field label="Loan purpose" as="textarea" rows={2} value={form.purpose} onChange={set("purpose")} />
+            <Field label="Loan purpose" as="textarea" rows={2} value={form.purpose} onChange={set("purpose")} placeholder="Briefly explain why you need the loan" />
           </div>
           <div className="space-y-3">
             <table className="w-full rounded-md border border-slate-200 text-sm">
@@ -2054,10 +2054,10 @@ function MemberProfile({ member, run, notify }) {
       <Card title="Edit my profile">
         <p className="mb-5 text-sm text-slate-500">Keep your contact details up to date so the DBA team can reach you.</p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Full name" value={f.fullName} onChange={set("fullName")} required />
-          <Field label="Phone number" value={f.phone} onChange={set("phone")} required />
-          <Field label="Email address" type="email" value={f.email} onChange={set("email")} />
-          <Field label="National ID (optional)" value={f.nationalId} onChange={set("nationalId")} />
+          <Field label="Full name" value={f.fullName} onChange={set("fullName")} placeholder="e.g. Habimana Jean" required />
+          <Field label="Phone number" value={f.phone} onChange={set("phone")} placeholder="0788000000" required />
+          <Field label="Email address" type="email" value={f.email} onChange={set("email")} placeholder="e.g. jean@example.com" />
+          <Field label="National ID (optional)" value={f.nationalId} onChange={set("nationalId")} placeholder="Enter national ID" />
         </div>
       </Card>
       <Btn type="submit" variant="success" size="lg">Save profile</Btn>
@@ -2175,7 +2175,7 @@ function MemberHelp({ data, member, run, notify }) {
                   ))}
                   {thread.status === "open" && (
                     <form onSubmit={(e) => reply(e, thread)} className="flex flex-col gap-2 pt-2 sm:flex-row">
-                      <input value={replies[thread.id] || ""} onChange={(e) => setReplies((current) => ({ ...current, [thread.id]: e.target.value }))} placeholder="Write a reply..." className="min-w-0 flex-1 rounded-md border border-slate-200 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none" />
+                      <input value={replies[thread.id] || ""} onChange={(e) => setReplies((current) => ({ ...current, [thread.id]: e.target.value }))} placeholder="Write a reply..." className="min-w-0 flex-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-sm focus:border-emerald-700 focus:outline-none" />
                       <Btn type="submit" size="sm" variant="light"><Send className="h-4 w-4" /> Reply</Btn>
                     </form>
                   )}
