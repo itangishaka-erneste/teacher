@@ -2379,7 +2379,7 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
           {!isAdmin && !member ? (
             <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Your member record could not be found. Please sign in again.</p>
           ) : (
-            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={setSecret} />
+            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} />
           )}
         </section>
       </div>
