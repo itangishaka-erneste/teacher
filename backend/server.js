@@ -717,13 +717,28 @@ app.post("/api/member/loans", auth("Member"), h(async (req, res) => {
 // =====================================================
 // 404 + ERROR HANDLING
 // =====================================================
-app.use((req, res) => res.status(404).json({ error: "Route not found." }));
+// Root route
+app.get("/", (req, res) => {
+  res.status(200).send("Teacher API is running!");
+});
 
+// 404 handler
+app.use((req, res) =>
+  res.status(404).json({ error: "Route not found." })
+);
+
+// Error handler
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-  if (err.type === "entity.too.large") return res.status(413).json({ error: "Upload is too large." });
-  if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON body." });
+  if (err instanceof HttpError)
+    return res.status(err.status).json({ error: err.message });
+
+  if (err.type === "entity.too.large")
+    return res.status(413).json({ error: "Upload is too large." });
+
+  if (err.type === "entity.parse.failed")
+    return res.status(400).json({ error: "Invalid JSON body." });
+
   if (err.code === "23505") {
     const msg =
       err.constraint === "members_phone_key"
@@ -731,13 +746,20 @@ app.use((err, req, res, next) => {
         : err.constraint === "savings_member_month_key"
         ? "Savings for this member and month are already recorded."
         : "This record already exists.";
+
     return res.status(409).json({ error: msg });
   }
-  if (err.code === "23503") return res.status(400).json({ error: "A related record was not found." });
-  console.error(err);
-  res.status(500).json({ error: "Server error. Please try again." });
-});
 
+  if (err.code === "23503")
+    return res.status(400).json({
+      error: "A related record was not found."
+    });
+
+  console.error(err);
+  res.status(500).json({
+    error: "Server error. Please try again."
+  });
+});
 // =====================================================
 // START
 // =====================================================
