@@ -1,0 +1,768 @@
+"use strict";
+/**
+ * DBA Tontine System - Express API (Neon PostgreSQL)
+ *
+ * Install:  npm i express cors helmet dotenv pg bcryptjs jsonwebtoken express-rate-limit
+ * Run:      node server.js
+ */
+require("dotenv").config();
+
+const express = require("express");
+const cors = require("cors");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const { Pool, types } = require("pg");
+
+// ---------- pg type parsing: numbers as numbers, dates as 'YYYY-MM-DD' ----------
+types.setTypeParser(20, (v) => Number(v)); // BIGINT
+types.setTypeParser(1700, (v) => parseFloat(v)); // NUMERIC
+types.setTypeParser(1082, (v) => v); // DATE
+
+// ---------- config ----------
+const {
+  DATABASE_URL,
+  JWT_SECRET,
+  JWT_EXPIRES_IN = "8h",
+  PORT = 5000,
+  CLIENT_ORIGIN = "http://localhost:5173",
+  ADMIN_USERNAME = "admin",
+  ADMIN_PASSWORD,
+} = process.env;
+
+if (!DATABASE_URL || !JWT_SECRET) {
+  console.error("Missing DATABASE_URL or JWT_SECRET in .env");
+  process.exit(1);
+}
+
+const UMUGABANE_VALUE = 10000;
+const UBWIZIGAME_VALUE = 10000;
+const INGOBOKA_MIN = 2000;
+const LOAN_RATE = 0.02;
+const PENALTY_RATE = 0.2;
+const PENALTY_AFTER_DAY = 10;
+
+const pool = new Pool({
+  connectionString: DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+  max: 10,
+  connectionTimeoutMillis: 15000,
+  idleTimeoutMillis: 30000,
+});
+pool.on("error", (e) => console.error("Unexpected pool error:", e.message));
+
+// ---------- helpers ----------
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const h = (fn) => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch(next);
+
+async function tx(fn) {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const out = await fn(c);
+    await c.query("COMMIT");
+    return out;
+  } catch (e) {
+    try {
+      await c.query("ROLLBACK");
+    } catch (_) {
+      /* ignore */
+    }
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+const text = (v, max = 200) => String(v ?? "").trim().slice(0, max);
+const int = (v, name, { min = 0, max = 2147483647 } = {}) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max)
+    throw new HttpError(400, `${name} is invalid.`);
+  return n;
+};
+const isMonth = (s) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(s || ""));
+const isDate = (s) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(s));
+const todayStr = () => new Date().toISOString().slice(0, 10);
+const randomPassword = () => String(crypto.randomInt(100000, 1000000));
+
+const sign = (payload) =>
+  jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+
+const auth =
+  (...roles) =>
+  (req, res, next) => {
+    const header = req.headers.authorization || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+    if (!token) return next(new HttpError(401, "Please sign in."));
+    try {
+      req.user = jwt.verify(token, JWT_SECRET);
+    } catch (_) {
+      return next(new HttpError(401, "Session expired. Please sign in again."));
+    }
+    if (roles.length && !roles.includes(req.user.role))
+      return next(new HttpError(403, "You are not allowed to do this."));
+    next();
+  };
+
+// ---------- row mappers (snake_case -> camelCase used by the frontend) ----------
+const MEMBER_COLS = `id, registration_number, full_name, phone, email, national_id,
+  umugabane, ubwizigame, adherence_month, registered, address, next_of_kin`;
+
+const mapMember = (r, photo = "") => ({
+  id: r.id,
+  registrationNumber: r.registration_number,
+  fullName: r.full_name,
+  phone: r.phone,
+  email: r.email || "",
+  nationalId: r.national_id || "",
+  umugabane: r.umugabane,
+  ubwizigame: r.ubwizigame,
+  adherenceMonth: r.adherence_month || "",
+  registered: r.registered || "",
+  passportPhoto: photo,
+  address: r.address || {},
+  nextOfKin: r.next_of_kin || {},
+});
+const mapSaving = (r) => ({
+  id: r.id,
+  memberId: r.member_id,
+  month: r.month,
+  paymentDate: r.payment_date,
+  umugabane: r.umugabane,
+  ubwizigame: r.ubwizigame,
+  normalSaving: r.normal_saving,
+  penalty: r.penalty,
+  totalReceived: r.total_received,
+});
+const mapIngoboka = (r) => ({
+  id: r.id,
+  memberId: r.member_id,
+  month: r.month,
+  paymentDate: r.payment_date,
+  amount: r.amount,
+});
+const mapLoan = (r) => ({
+  id: r.id,
+  memberId: r.member_id,
+  principal: r.principal,
+  months: r.months,
+  rate: r.rate,
+  purpose: r.purpose || "",
+  bankName: r.bank_name || "",
+  bankAccount: r.bank_account || "",
+  applicationDate: r.application_date || "",
+  approvedDate: r.approved_date || "",
+  status: r.status,
+});
+const mapRepayment = (r) => ({
+  id: r.id,
+  loanId: r.loan_id,
+  principalPaid: r.principal_paid,
+  interestPaid: r.interest_paid,
+  date: r.payment_date,
+});
+const mapExpense = (r) => ({
+  id: r.id,
+  category: r.category,
+  amount: r.amount,
+  date: r.expense_date,
+  description: r.description || "",
+  recordedBy: r.recorded_by || "",
+});
+
+// ---------- loan capacity (12 months of normal savings minus principal owed) ----------
+async function loanCapacity(c, memberId) {
+  const { rows } = await c.query(
+    "SELECT umugabane, ubwizigame FROM members WHERE id = $1 FOR UPDATE",
+    [memberId]
+  );
+  if (!rows[0]) throw new HttpError(404, "Member not found.");
+  const limit =
+    (rows[0].umugabane * UMUGABANE_VALUE +
+      rows[0].ubwizigame * UBWIZIGAME_VALUE) *
+    12;
+  const bal = await c.query(
+    `SELECT COALESCE(SUM(l.principal - COALESCE(p.paid, 0)), 0) AS balance
+       FROM loans l
+       LEFT JOIN (SELECT loan_id, SUM(principal_paid) AS paid FROM repayments GROUP BY loan_id) p
+              ON p.loan_id = l.id
+      WHERE l.member_id = $1 AND l.status = 'APPROVED'`,
+    [memberId]
+  );
+  const balance = Number(bal.rows[0].balance) || 0;
+  return { limit, balance, available: Math.max(0, limit - balance) };
+}
+
+async function createLoan(c, { memberId, principal, months, purpose, bankName, bankAccount }) {
+  const cap = await loanCapacity(c, memberId);
+  if (principal > cap.available)
+    throw new HttpError(
+      400,
+      `Requested amount exceeds the available limit (${cap.available.toLocaleString()} RWF).`
+    );
+  const { rows } = await c.query(
+    `INSERT INTO loans (member_id, principal, months, rate, purpose, bank_name, bank_account, application_date, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING') RETURNING *`,
+    [memberId, principal, months, LOAN_RATE, purpose, bankName, bankAccount, todayStr()]
+  );
+  return mapLoan(rows[0]);
+}
+
+// ---------- app ----------
+const app = express();
+app.set("trust proxy", 1);
+app.use(helmet());
+
+const origins = CLIENT_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean);
+app.use(
+  cors({
+    origin: (origin, cb) =>
+      !origin || origins.includes(origin)
+        ? cb(null, true)
+        : cb(new HttpError(403, "Origin not allowed.")),
+  })
+);
+app.use(express.json({ limit: "25mb" }));
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many attempts. Please wait a few minutes and try again." },
+});
+
+app.get("/api/health", h(async (req, res) => {
+  await pool.query("SELECT 1");
+  res.json({ ok: true, time: new Date().toISOString() });
+}));
+
+// =====================================================
+// AUTH
+// =====================================================
+app.post("/api/auth/login", authLimiter, h(async (req, res) => {
+  const role = req.body.role === "Member" ? "Member" : "Administrator";
+  const id = text(req.body.id, 80);
+  const password = String(req.body.password || "");
+  if (!id || !password) throw new HttpError(400, "Enter your ID and password.");
+
+  if (role === "Administrator") {
+    const { rows } = await pool.query(
+      "SELECT * FROM admin_users WHERE LOWER(username) = LOWER($1)",
+      [id]
+    );
+    const admin = rows[0];
+    if (!admin || !(await bcrypt.compare(password, admin.password_hash)))
+      throw new HttpError(401, "Invalid administrator username or password.");
+    return res.json({
+      token: sign({ role: "Administrator", sub: admin.id, username: admin.username }),
+      role: "Administrator",
+      name: admin.username,
+    });
+  }
+
+  const { rows } = await pool.query(
+    "SELECT id, full_name, password_hash FROM members WHERE LOWER(registration_number) = LOWER($1) OR phone = $1",
+    [id]
+  );
+  const m = rows[0];
+  if (!m || !(await bcrypt.compare(password, m.password_hash)))
+    throw new HttpError(401, "Invalid Member ID / phone or password.");
+  res.json({
+    token: sign({ role: "Member", sub: m.id }),
+    role: "Member",
+    name: m.full_name,
+  });
+}));
+
+app.post("/api/auth/register", authLimiter, h(async (req, res) => {
+  const fullName = text(req.body.fullName, 120);
+  const phone = text(req.body.phone, 30);
+  const password = String(req.body.password || "");
+  if (!fullName || !phone) throw new HttpError(400, "Full name and phone number are required.");
+  if (password.length < 6) throw new HttpError(400, "Password must be at least 6 characters.");
+  const ubwizigame = Math.min(10, Math.max(0, parseInt(req.body.ubwizigame, 10) || 0));
+
+  const { rows } = await pool.query(
+    `INSERT INTO members (full_name, phone, email, national_id, ubwizigame, password_hash, adherence_month, registered)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, registration_number, full_name`,
+    [
+      fullName,
+      phone,
+      text(req.body.email, 120),
+      text(req.body.nationalId, 30),
+      ubwizigame,
+      await bcrypt.hash(password, 10),
+      todayStr().slice(0, 7),
+      todayStr(),
+    ]
+  );
+  res.status(201).json({
+    token: sign({ role: "Member", sub: rows[0].id }),
+    role: "Member",
+    name: rows[0].full_name,
+    registrationNumber: rows[0].registration_number,
+  });
+}));
+
+// =====================================================
+// BOOTSTRAP: everything the logged-in user may see
+// =====================================================
+app.get("/api/bootstrap", auth(), h(async (req, res) => {
+  if (req.user.role === "Administrator") {
+    const [admins, members, savings, ing, loans, reps, exps] = await Promise.all([
+      pool.query("SELECT id, username, role FROM admin_users ORDER BY id"),
+      pool.query(`SELECT ${MEMBER_COLS} FROM members ORDER BY id`),
+      pool.query("SELECT * FROM savings ORDER BY payment_date DESC, id DESC"),
+      pool.query("SELECT * FROM ingoboka ORDER BY payment_date DESC, id DESC"),
+      pool.query("SELECT * FROM loans ORDER BY id DESC"),
+      pool.query("SELECT * FROM repayments ORDER BY payment_date DESC, id DESC"),
+      pool.query("SELECT * FROM expenses ORDER BY expense_date DESC, id DESC"),
+    ]);
+    const me = admins.rows.find((a) => a.id === req.user.sub);
+    if (!me) throw new HttpError(401, "Account no longer exists.");
+    return res.json({
+      user: { role: "Administrator", username: me.username },
+      data: {
+        adminUsers: admins.rows.map((a) => ({ id: a.id, username: a.username, role: a.role })),
+        members: members.rows.map((r) => mapMember(r)),
+        savings: savings.rows.map(mapSaving),
+        ingoboka: ing.rows.map(mapIngoboka),
+        loans: loans.rows.map(mapLoan),
+        repayments: reps.rows.map(mapRepayment),
+        expenses: exps.rows.map(mapExpense),
+      },
+    });
+  }
+
+  const mid = req.user.sub;
+  const me = await pool.query(
+    `SELECT ${MEMBER_COLS}, passport_photo FROM members WHERE id = $1`,
+    [mid]
+  );
+  if (!me.rows[0]) throw new HttpError(401, "Account no longer exists.");
+  const [savings, ing, loans, reps] = await Promise.all([
+    pool.query("SELECT * FROM savings WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
+    pool.query("SELECT * FROM ingoboka WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
+    pool.query("SELECT * FROM loans WHERE member_id = $1 ORDER BY id DESC", [mid]),
+    pool.query(
+      `SELECT r.* FROM repayments r JOIN loans l ON l.id = r.loan_id
+        WHERE l.member_id = $1 ORDER BY r.payment_date DESC, r.id DESC`,
+      [mid]
+    ),
+  ]);
+  const member = mapMember(me.rows[0], me.rows[0].passport_photo || "");
+  res.json({
+    user: { role: "Member", memberId: member.id, fullName: member.fullName },
+    data: {
+      adminUsers: [],
+      members: [member],
+      savings: savings.rows.map(mapSaving),
+      ingoboka: ing.rows.map(mapIngoboka),
+      loans: loans.rows.map(mapLoan),
+      repayments: reps.rows.map(mapRepayment),
+      expenses: [],
+    },
+  });
+}));
+
+// =====================================================
+// ADMIN: MEMBERS
+// =====================================================
+app.post("/api/members", auth("Administrator"), h(async (req, res) => {
+  const fullName = text(req.body.fullName, 120);
+  const phone = text(req.body.phone, 30);
+  if (!fullName || !phone) throw new HttpError(400, "Full name and phone number are required.");
+  const ubwizigame = int(req.body.ubwizigame ?? 0, "Ubwizigame", { min: 0, max: 10 });
+  const given = String(req.body.password || "");
+  if (given && given.length < 4) throw new HttpError(400, "Password must be at least 4 characters.");
+  const password = given || randomPassword();
+
+  const { rows } = await pool.query(
+    `INSERT INTO members (full_name, phone, email, ubwizigame, password_hash, adherence_month, registered)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${MEMBER_COLS}`,
+    [fullName, phone, text(req.body.email, 120), ubwizigame, await bcrypt.hash(password, 10),
+     todayStr().slice(0, 7), todayStr()]
+  );
+  res.status(201).json({
+    member: mapMember(rows[0]),
+    generatedPassword: given ? null : password,
+  });
+}));
+
+app.put("/api/members/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Member", { min: 1 });
+  const ubwizigame = int(req.body.ubwizigame ?? 0, "Ubwizigame", { min: 0, max: 10 });
+  const { rows } = await pool.query(
+    `UPDATE members SET
+        full_name = COALESCE(NULLIF($1,''), full_name),
+        phone     = COALESCE(NULLIF($2,''), phone),
+        email     = $3,
+        ubwizigame = $4
+      WHERE id = $5 RETURNING ${MEMBER_COLS}`,
+    [text(req.body.fullName, 120), text(req.body.phone, 30), text(req.body.email, 120), ubwizigame, id]
+  );
+  if (!rows[0]) throw new HttpError(404, "Member not found.");
+  res.json({ member: mapMember(rows[0]) });
+}));
+
+app.delete("/api/members/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Member", { min: 1 });
+  const r = await pool.query("DELETE FROM members WHERE id = $1", [id]);
+  if (!r.rowCount) throw new HttpError(404, "Member not found.");
+  res.json({ ok: true });
+}));
+
+app.post("/api/members/:id/reset-password", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Member", { min: 1 });
+  const password = randomPassword();
+  const r = await pool.query("UPDATE members SET password_hash = $1 WHERE id = $2", [
+    await bcrypt.hash(password, 10),
+    id,
+  ]);
+  if (!r.rowCount) throw new HttpError(404, "Member not found.");
+  res.json({ password });
+}));
+
+// =====================================================
+// ADMIN: SAVINGS & INGOBOKA
+// =====================================================
+app.post("/api/savings", auth("Administrator"), h(async (req, res) => {
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  const { month, paymentDate } = req.body;
+  if (!isMonth(month)) throw new HttpError(400, "Payment month is invalid.");
+  if (!isDate(paymentDate)) throw new HttpError(400, "Payment date is invalid.");
+
+  const m = (await pool.query(
+    "SELECT id, umugabane, ubwizigame FROM members WHERE id = $1", [memberId]
+  )).rows[0];
+  if (!m) throw new HttpError(404, "Member not found.");
+
+  const normal = m.umugabane * UMUGABANE_VALUE + m.ubwizigame * UBWIZIGAME_VALUE;
+  const day = Number(String(paymentDate).slice(8, 10));
+  const penalty = day > PENALTY_AFTER_DAY ? Math.round(normal * PENALTY_RATE) : 0;
+
+  const { rows } = await pool.query(
+    `INSERT INTO savings (member_id, month, payment_date, umugabane, ubwizigame, normal_saving, penalty, total_received)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [memberId, month, paymentDate, m.umugabane, m.ubwizigame, normal, penalty, normal + penalty]
+  );
+  res.status(201).json({ saving: mapSaving(rows[0]) });
+}));
+
+app.post("/api/ingoboka", auth("Administrator"), h(async (req, res) => {
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  const amount = int(req.body.amount, "Amount", { min: 0 });
+  if (amount < INGOBOKA_MIN) throw new HttpError(400, "Ingoboka amount cannot be less than 2,000 RWF.");
+  if (!isMonth(req.body.month)) throw new HttpError(400, "Month is invalid.");
+  if (!isDate(req.body.paymentDate)) throw new HttpError(400, "Payment date is invalid.");
+  const { rows } = await pool.query(
+    `INSERT INTO ingoboka (member_id, month, payment_date, amount) VALUES ($1,$2,$3,$4) RETURNING *`,
+    [memberId, req.body.month, req.body.paymentDate, amount]
+  );
+  res.status(201).json({ ingoboka: mapIngoboka(rows[0]) });
+}));
+
+// =====================================================
+// LOANS & REPAYMENTS
+// =====================================================
+app.post("/api/loans", auth("Administrator"), h(async (req, res) => {
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  const principal = int(req.body.principal, "Loan amount", { min: 1 });
+  const months = int(req.body.months || 1, "Loan period", { min: 1, max: 120 });
+  const loan = await tx((c) =>
+    createLoan(c, { memberId, principal, months, purpose: text(req.body.purpose, 300), bankName: "", bankAccount: "" })
+  );
+  res.status(201).json({ loan });
+}));
+
+app.post("/api/loans/:id/approve", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Loan", { min: 1 });
+  const loan = await tx(async (c) => {
+    const l = (await c.query("SELECT * FROM loans WHERE id = $1 FOR UPDATE", [id])).rows[0];
+    if (!l) throw new HttpError(404, "Loan not found.");
+    if (l.status !== "PENDING") throw new HttpError(400, "Only pending loans can be approved.");
+    const cap = await loanCapacity(c, l.member_id);
+    if (l.principal > cap.available)
+      throw new HttpError(400, `Loan exceeds the member's available limit (${cap.available.toLocaleString()} RWF).`);
+    const up = await c.query(
+      "UPDATE loans SET status = 'APPROVED', approved_date = $1 WHERE id = $2 RETURNING *",
+      [todayStr(), id]
+    );
+    return mapLoan(up.rows[0]);
+  });
+  res.json({ loan });
+}));
+
+app.post("/api/loans/:id/reject", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Loan", { min: 1 });
+  const r = await pool.query(
+    "UPDATE loans SET status = 'REJECTED' WHERE id = $1 AND status = 'PENDING' RETURNING *",
+    [id]
+  );
+  if (!r.rows[0]) throw new HttpError(400, "Only pending loans can be rejected.");
+  res.json({ loan: mapLoan(r.rows[0]) });
+}));
+
+app.post("/api/repayments", auth("Administrator"), h(async (req, res) => {
+  const loanId = int(req.body.loanId, "Loan", { min: 1 });
+  const principalPaid = int(req.body.principalPaid || 0, "Capital amount", { min: 0 });
+  const interestPaid = int(req.body.interestPaid || 0, "Interest amount", { min: 0 });
+  if (principalPaid <= 0 && interestPaid <= 0)
+    throw new HttpError(400, "Enter a capital or interest amount.");
+  if (!isDate(req.body.date)) throw new HttpError(400, "Payment date is invalid.");
+
+  const out = await tx(async (c) => {
+    const loan = (await c.query("SELECT * FROM loans WHERE id = $1 FOR UPDATE", [loanId])).rows[0];
+    if (!loan) throw new HttpError(404, "Loan not found.");
+    if (loan.status !== "APPROVED") throw new HttpError(400, "Repayments can only be made on approved loans.");
+    const paid = (await c.query(
+      "SELECT COALESCE(SUM(principal_paid),0) AS p FROM repayments WHERE loan_id = $1", [loanId]
+    )).rows[0].p;
+    const balance = loan.principal - Number(paid);
+    if (principalPaid > balance)
+      throw new HttpError(400, `Capital exceeds the outstanding balance (${balance.toLocaleString()} RWF).`);
+    const rep = (await c.query(
+      `INSERT INTO repayments (loan_id, principal_paid, interest_paid, payment_date)
+       VALUES ($1,$2,$3,$4) RETURNING *`,
+      [loanId, principalPaid, interestPaid, req.body.date]
+    )).rows[0];
+    if (balance - principalPaid <= 0)
+      await c.query("UPDATE loans SET status = 'PAID' WHERE id = $1", [loanId]);
+    return mapRepayment(rep);
+  });
+  res.status(201).json({ repayment: out });
+}));
+
+// =====================================================
+// EXPENSES
+// =====================================================
+app.post("/api/expenses", auth("Administrator"), h(async (req, res) => {
+  const amount = int(req.body.amount, "Amount", { min: 1 });
+  const category = text(req.body.category, 60);
+  if (!category) throw new HttpError(400, "Choose an expense category.");
+  if (!isDate(req.body.date)) throw new HttpError(400, "Date is invalid.");
+  const { rows } = await pool.query(
+    `INSERT INTO expenses (category, amount, expense_date, description, recorded_by)
+     VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+    [category, amount, req.body.date, text(req.body.description, 500), req.user.username]
+  );
+  res.status(201).json({ expense: mapExpense(rows[0]) });
+}));
+
+app.delete("/api/expenses/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Expense", { min: 1 });
+  await pool.query("DELETE FROM expenses WHERE id = $1", [id]);
+  res.json({ ok: true });
+}));
+
+// =====================================================
+// ADMIN: ACCOUNT, BACKUP, RESTORE, RESET
+// =====================================================
+app.post("/api/admin/password", auth("Administrator"), h(async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (String(newPassword || "").length < 8)
+    throw new HttpError(400, "New password must be at least 8 characters.");
+  const a = (await pool.query("SELECT * FROM admin_users WHERE id = $1", [req.user.sub])).rows[0];
+  if (!a || !(await bcrypt.compare(String(currentPassword || ""), a.password_hash)))
+    throw new HttpError(400, "Current password is incorrect.");
+  await pool.query("UPDATE admin_users SET password_hash = $1 WHERE id = $2", [
+    await bcrypt.hash(String(newPassword), 10),
+    a.id,
+  ]);
+  res.json({ ok: true });
+}));
+
+const BACKUP_TABLES = {
+  members: ["id", "full_name", "phone", "email", "national_id", "umugabane", "ubwizigame",
+    "password_hash", "adherence_month", "registered", "passport_photo", "address", "next_of_kin"],
+  savings: ["id", "member_id", "month", "payment_date", "umugabane", "ubwizigame",
+    "normal_saving", "penalty", "total_received"],
+  ingoboka: ["id", "member_id", "month", "payment_date", "amount"],
+  loans: ["id", "member_id", "principal", "months", "rate", "purpose", "bank_name",
+    "bank_account", "application_date", "approved_date", "status"],
+  repayments: ["id", "loan_id", "principal_paid", "interest_paid", "payment_date"],
+  expenses: ["id", "category", "amount", "expense_date", "description", "recorded_by"],
+};
+const JSON_COLS = new Set(["address", "next_of_kin"]);
+const TABLE_ORDER = ["members", "savings", "ingoboka", "loans", "repayments", "expenses"];
+
+app.get("/api/admin/backup", auth("Administrator"), h(async (req, res) => {
+  const tables = {};
+  for (const t of TABLE_ORDER) {
+    const r = await pool.query(`SELECT ${BACKUP_TABLES[t].join(", ")} FROM ${t} ORDER BY id`);
+    tables[t] = r.rows;
+  }
+  res.json({ app: "dba-tontine", version: 1, exportedAt: new Date().toISOString(), tables });
+}));
+
+app.post("/api/admin/restore", auth("Administrator"), h(async (req, res) => {
+  const b = req.body;
+  if (!b || b.app !== "dba-tontine" || !b.tables)
+    throw new HttpError(400, "This is not a valid DBA backup file.");
+  for (const t of TABLE_ORDER)
+    if (!Array.isArray(b.tables[t])) throw new HttpError(400, `Backup is missing the "${t}" table.`);
+
+  try {
+    await tx(async (c) => {
+      await c.query(`TRUNCATE ${TABLE_ORDER.join(", ")} RESTART IDENTITY CASCADE`);
+      for (const t of TABLE_ORDER) {
+        const cols = BACKUP_TABLES[t];
+        const sql = `INSERT INTO ${t} (${cols.join(", ")}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(", ")})`;
+        for (const row of b.tables[t]) {
+          await c.query(
+            sql,
+            cols.map((col) => {
+              const v = row[col] ?? null;
+              return JSON_COLS.has(col) && v !== null && typeof v !== "string" ? JSON.stringify(v) : v;
+            })
+          );
+        }
+        await c.query(
+          `SELECT setval(pg_get_serial_sequence('${t}', 'id'), COALESCE((SELECT MAX(id) FROM ${t}), 0) + 1, false)`
+        );
+      }
+    });
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(400, `Backup could not be restored: ${e.message}`);
+  }
+  res.json({ ok: true });
+}));
+
+app.post("/api/admin/reset", auth("Administrator"), h(async (req, res) => {
+  await pool.query(`TRUNCATE ${TABLE_ORDER.join(", ")} RESTART IDENTITY CASCADE`);
+  res.json({ ok: true });
+}));
+
+// =====================================================
+// MEMBER SELF-SERVICE
+// =====================================================
+app.put("/api/member/profile", auth("Member"), h(async (req, res) => {
+  const b = req.body;
+  const addr = b.address || {};
+  const kin = b.nextOfKin || {};
+  const cleanAddr = {
+    district: text(addr.district, 80), sector: text(addr.sector, 80),
+    cell: text(addr.cell, 80), village: text(addr.village, 80),
+  };
+  const cleanKin = {
+    fullName: text(kin.fullName, 120), relationship: text(kin.relationship, 60),
+    phone: text(kin.phone, 30), email: text(kin.email, 120),
+    district: text(kin.district, 80), sector: text(kin.sector, 80),
+    cell: text(kin.cell, 80), village: text(kin.village, 80),
+  };
+  const month = isMonth(b.adherenceMonth) ? b.adherenceMonth : null;
+  let photo = null;
+  if (typeof b.passportPhoto === "string" && b.passportPhoto) {
+    if (!/^data:image\/(jpeg|png|webp);base64,/.test(b.passportPhoto) || b.passportPhoto.length > 3_000_000)
+      throw new HttpError(400, "Photo must be a JPG, PNG or WEBP image under 2 MB.");
+    photo = b.passportPhoto;
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE members SET
+        full_name = COALESCE(NULLIF($1,''), full_name),
+        phone = COALESCE(NULLIF($2,''), phone),
+        email = $3, national_id = $4,
+        adherence_month = COALESCE($5, adherence_month),
+        passport_photo = COALESCE($6, passport_photo),
+        address = $7::jsonb, next_of_kin = $8::jsonb
+      WHERE id = $9 RETURNING ${MEMBER_COLS}`,
+    [text(b.fullName, 120), text(b.phone, 30), text(b.email, 120), text(b.nationalId, 30),
+     month, photo, JSON.stringify(cleanAddr), JSON.stringify(cleanKin), req.user.sub]
+  );
+  res.json({ member: mapMember(rows[0]) });
+}));
+
+app.post("/api/member/password", auth("Member"), h(async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (String(newPassword || "").length < 6)
+    throw new HttpError(400, "Password must be at least 6 characters.");
+  const m = (await pool.query("SELECT password_hash FROM members WHERE id = $1", [req.user.sub])).rows[0];
+  if (!m || !(await bcrypt.compare(String(currentPassword || ""), m.password_hash)))
+    throw new HttpError(400, "Current password is incorrect.");
+  await pool.query("UPDATE members SET password_hash = $1 WHERE id = $2", [
+    await bcrypt.hash(String(newPassword), 10),
+    req.user.sub,
+  ]);
+  res.json({ ok: true });
+}));
+
+app.post("/api/member/loans", auth("Member"), h(async (req, res) => {
+  const principal = int(req.body.amount, "Loan amount", { min: 1 });
+  const months = int(req.body.months || 6, "Loan period", { min: 1, max: 120 });
+  const bankName = text(req.body.bankName, 80);
+  const bankAccount = text(req.body.bankAccount, 40);
+  if (!bankName || !bankAccount) throw new HttpError(400, "Enter your bank name and account number.");
+  const loan = await tx((c) =>
+    createLoan(c, {
+      memberId: req.user.sub, principal, months,
+      purpose: "Member portal loan request", bankName, bankAccount,
+    })
+  );
+  res.status(201).json({ loan });
+}));
+
+// =====================================================
+// 404 + ERROR HANDLING
+// =====================================================
+app.use((req, res) => res.status(404).json({ error: "Route not found." }));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err.type === "entity.too.large") return res.status(413).json({ error: "Upload is too large." });
+  if (err.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON body." });
+  if (err.code === "23505") {
+    const msg =
+      err.constraint === "members_phone_key"
+        ? "This phone number is already registered."
+        : err.constraint === "savings_member_month_key"
+        ? "Savings for this member and month are already recorded."
+        : "This record already exists.";
+    return res.status(409).json({ error: msg });
+  }
+  if (err.code === "23503") return res.status(400).json({ error: "A related record was not found." });
+  console.error(err);
+  res.status(500).json({ error: "Server error. Please try again." });
+});
+
+// =====================================================
+// START
+// =====================================================
+async function ensureAdmin() {
+  try {
+    const { rows } = await pool.query("SELECT COUNT(*)::int AS n FROM admin_users");
+    if (rows[0].n === 0) {
+      if (!ADMIN_PASSWORD) {
+        console.warn("No admin exists and ADMIN_PASSWORD is not set in .env - set it and restart.");
+        return;
+      }
+      await pool.query(
+        "INSERT INTO admin_users (username, password_hash, role) VALUES ($1,$2,'Administrator')",
+        [ADMIN_USERNAME, await bcrypt.hash(ADMIN_PASSWORD, 10)]
+      );
+      console.log(`Administrator "${ADMIN_USERNAME}" created.`);
+    }
+  } catch (e) {
+    console.error("Database check failed. Did you run the SQL schema in Neon?\n", e.message);
+    process.exit(1);
+  }
+}
+
+ensureAdmin().then(() => {
+  app.listen(PORT, () => console.log(`DBA API running on http://localhost:${PORT}`));
+});
+
+process.on("SIGTERM", () => pool.end().finally(() => process.exit(0)));

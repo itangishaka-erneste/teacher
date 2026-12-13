@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Users,
   Wallet,
@@ -15,7 +15,7 @@ import {
   Mail,
   Trash2,
   FileSpreadsheet,
-  Home,
+  Home as HomeIcon,
   UserPlus,
   HelpCircle,
   Lock,
@@ -23,21 +23,89 @@ import {
   AlertCircle,
   Globe,
   ArrowRight,
-  Clock,
-  TrendingUp,
   Menu,
   X,
+  ChevronDown,
+  ChevronUp,
+  Calculator,
+  ArrowLeftRight,
+  Smartphone,
+  CreditCard,
+  Building2,
+  Upload,
+  Phone,
+  ClipboardList,
+  RotateCcw,
 } from "lucide-react";
 
-const STORAGE_KEY = "dba_tontine_system_v3";
+/* =====================================================================
+   CONFIG  (set VITE_API_URL in your frontend .env, e.g. http://localhost:5000/api)
+===================================================================== */
+const API_URL =
+  (import.meta.env && import.meta.env.VITE_API_URL) || "http://localhost:5000/api";
+const TOKEN_KEY = "dba_token";
+
 const UMUGABANE_VALUE = 10000;
 const UBWIZIGAME_VALUE = 10000;
 const INGOBOKA_VALUE = 2000;
 const LOAN_RATE = 0.02;
+const RWF_PER_USD = 1380; // indicative rate shown on the landing page only
+const SUPPORT_EMAIL = "lendat2006@gmail.com";
+const SUPPORT_PHONE = "+250788143000";
+const EXPENSE_CATEGORIES = ["Guhemba", "Gutwerera", "Gutabara", "Bank charges"];
 
+const getToken = () => {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+const setToken = (v) => {
+  try {
+    localStorage.setItem(TOKEN_KEY, v);
+  } catch {
+    /* ignore */
+  }
+};
+const clearToken = () => {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+};
+
+async function api(path, { method = "GET", body } = {}) {
+  const token = getToken();
+  let res;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("Cannot reach the server. Check your internet connection.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+/* =====================================================================
+   SMALL HELPERS
+===================================================================== */
 const LOGO_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-    <rect width="100" height="100" rx="18" fill="#0038a8"/>
+    <rect width="100" height="100" rx="14" fill="#0038a8"/>
     <circle cx="50" cy="40" r="20" fill="#15803d" opacity="0.35"/>
     <path d="M26 64 C26 50, 74 50, 74 64" stroke="#ffffff" stroke-width="6" fill="none" stroke-linecap="round"/>
     <circle cx="36" cy="36" r="7" fill="#ffffff"/>
@@ -47,4954 +115,2222 @@ const LOGO_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
   </svg>`
 )}`;
 
-const TRANSLATIONS = {
-  en: {
-    orgName: "DUFASHANYE BAREZI AGAHENEREZO (DBA)",
-    orgSubtitle: "Tontine Savings, Ingoboka & Loan Management System",
-    heroBadge: "Member Savings & Solidarity Cooperative",
-    heroTitle: "Building Financial Security Through Shared Discipline",
-    heroDesc:
-      "A clear, spacious tontine management platform for Dufashanye Barezi Agahenerezo (DBA). Manage Umugabane, Ubwizigame, Ingoboka, loan eligibility, repayments, expenses, and financial records with confidence.",
-    ctaLogin: "Go to Sign In",
-    ctaRules: "Explore Rules & Structure",
-    rule1Title: "Umugabane & Ubwizigame",
-    rule1Desc:
-      "Mandatory Umugabane is 10,000 RWF/month; each Ubwizigame share is 10,000 RWF/month (up to 10 shares).",
-    rule2Title: "Ingoboka Solidarity Fund",
-    rule2Desc:
-      "Dedicated contribution of 2,000 RWF/month per member, tracked separately from normal savings and loans.",
-    rule3Title: "Timeliness & Loans",
-    rule3Desc:
-      "Payments after the 10th carry a 20% penalty. Loan limits match 12-month normal savings at 2% monthly interest.",
-    guideTitle: "How DBA Works for Members & Administrators",
-    guideSub:
-      "Every rule is kept transparent so members can track their savings and administrators can manage records cleanly.",
-    step1Title: "1. Monthly Contributions",
-    step1Desc:
-      "Members contribute their monthly Umugabane and Ubwizigame shares plus 2,000 RWF for Ingoboka.",
-    step2Title: "2. On-Time Discipline",
-    step2Desc:
-      "Contributions recorded on or before the 10th stay on time; payments after the 10th incur a 20% penalty.",
-    step3Title: "3. Loan Eligibility & Repayment",
-    step3Desc:
-      "Loan capacity is based on 12 months of normal savings, with capital and 2% monthly interest tracked clearly.",
-    signInTitle: "Portal Sign In",
-    roleLabel: "Select Account Role",
-    adminRole: "Administrator",
-    memberRole: "Member",
-    adminIdLabel: "Administrator Username",
-    memberIdLabel: "Member Registration ID or Phone",
-    adminIdPlaceholder: "Enter admin username",
-    memberIdPlaceholder: "Enter ID (e.g. DBA001) or phone",
-    passwordLabel: "Password",
-    passwordPlaceholder: "Enter password",
-    loginBtn: "Sign In to Portal",
-    demoNote: "Initial credentials — Admin: admin / 123 | Member: DBA001 / 123",
-    logout: "Logout",
-    footerTitle: "DUFASHANYE BAREZI AGAHENEREZO — Tontine Financial Management System",
-    footerSub: "Umugabane • Ubwizigame • Ingoboka • Loans • Repayments • Expenses • Reports",
-  },
-  rw: {
-    orgName: "DUFASHANYE BAREZI AGAHENEREZO (DBA)",
-    orgSubtitle: "Sisitemu y'Ubwizigame, Ingoboka n'Icungamutungo ry'Inguzanyo",
-    heroBadge: "Koperative y'Ubwizigame n'Ubufatanye bw'Abanyamuryango",
-    heroTitle: "Twubake Ejo Hazaza Hizewe Binyuze mu Bwizigame n'Ikinyabupfura",
-    heroDesc:
-      "Urubuga rwagutse kandi rusobanutse rwa Dufashanye Barezi Agahenerezo (DBA) rwo gucunga Umugabane, Ubwizigame, Ingoboka, imipaka y'inguzanyo, kwishyura no kubika raporo z'imari neza.",
-    ctaLogin: "Jya ku Kwinjira",
-    ctaRules: "Reba Amategeko n'Imikorere",
-    rule1Title: "Umugabane n'Ubwizigame",
-    rule1Desc:
-      "Umugabane ni 10,000 RWF ku kwezi; buri mugabane w'ubwizigame ni 10,000 RWF ku kwezi (kugeza ku 10).",
-    rule2Title: "Ikigega cy'Ingoboka",
-    rule2Desc:
-      "Umusanzu w'ingoboka ni 2,000 RWF ku kwezi kuri buri munyamuryango, ukabarwa ukubiye ukwako bitavanze n'ubwizigame.",
-    rule3Title: "Igihe cyo Kwishyura n'Inguzanyo",
-    rule3Desc:
-      "Kwishyura nyuma y'itariki 10 biteranya igihano cya 20%. Imbaraga z'inguzanyo zishingira ku bwizigame bw'amezi 12 ku nyungu ya 2% ku kwezi.",
-    guideTitle: "Uko DBA Ikora ku Banyamuryango n'Abayobozi",
-    guideSub:
-      "Amategeko yose arashyirwa ahagaragara kugira ngo abanyamuryango bakurikirane ubwizigame bwabo n'abayobozi bacunge neza amakuru.",
-    step1Title: "1. Imisanzu y'Ukwezi",
-    step1Desc:
-      "Abanyamuryango batanga Umugabane n'Ubwizigame buri kwezi hamwe n'Ingoboka ya 2,000 RWF.",
-    step2Title: "2. Kubahiriza Igihe",
-    step2Desc:
-      "Umusanzu utanzwe ku itariki 10 cyangwa mbere yayo uba wubahirije igihe; nyuma y'itariki 10 hiyongeraho igihano cya 20%.",
-    step3Title: "3. Inguzanyo no Kwishyura",
-    step3Desc:
-      "Inguzanyo ishingira ku bwizigame bw'amezi 12, n'inyungu ya 2% ku kwezi ku gishoro gisigaye ikabarwa neza.",
-    signInTitle: "Kwinjira mu Rubuga",
-    roleLabel: "Hitamo Uruhare",
-    adminRole: "Umuyobozi (Admin)",
-    memberRole: "Umunyamuryango",
-    adminIdLabel: "Izina rikoreshwa n'Umuyobozi",
-    memberIdLabel: "Nomero y'Umunyamuryango cyangwa Telefoni",
-    adminIdPlaceholder: "Andika izina ry'umuyobozi",
-    memberIdPlaceholder: "Andika nka DBA001 cyangwa telefoni",
-    passwordLabel: "Ijambo ry'ibanga",
-    passwordPlaceholder: "Andika ijambo ry'ibanga",
-    loginBtn: "Injira mu Rubuga",
-    demoNote: "Amakuru y'ibanze — Admin: admin / 123 | Umunyamuryango: DBA001 / 123",
-    logout: "Sohoka",
-    footerTitle: "DUFASHANYE BAREZI AGAHENEREZO — Sisitemu y'Icungamutungo ry'Ikimina",
-    footerSub: "Umugabane • Ubwizigame • Ingoboka • Inguzanyo • Kwishyura • Amafaranga Yasohotse • Raporo",
-  },
-};
-
-const INITIAL_DATA = {
-  adminUsers: [{ id: 1, username: "admin", password: "123", role: "Administrator" }],
-  members: [
-    {
-      id: 1,
-      registrationNumber: "DBA001",
-      fullName: "Uwimana Jean Bosco",
-      phone: "0788123456",
-      email: "jb.uwimana@example.com",
-      nationalId: "1198580012345678",
-      umugabane: 1,
-      ubwizigame: 2,
-      password: "123",
-      adherenceMonth: "2026-01",
-      registered: "2026-01-05",
-      passportPhoto: "",
-      address: {
-        district: "Rulindo",
-        sector: "Bushoki",
-        cell: "Nyirangarama",
-        village: "Kigarama",
-      },
-      nextOfKin: {
-        fullName: "Mukamana Alice",
-        relationship: "Spouse",
-        phone: "0788654321",
-        email: "",
-        district: "Rulindo",
-        sector: "Bushoki",
-        cell: "Nyirangarama",
-        village: "Kigarama",
-      },
-    },
-    {
-      id: 2,
-      registrationNumber: "DBA002",
-      fullName: "Mukeshimana Claudine",
-      phone: "0788234567",
-      email: "claudine.m@example.com",
-      nationalId: "1199070098765432",
-      umugabane: 1,
-      ubwizigame: 4,
-      password: "123",
-      adherenceMonth: "2026-01",
-      registered: "2026-01-06",
-      passportPhoto: "",
-      address: {
-        district: "Rulindo",
-        sector: "Base",
-        cell: "Rwamahwa",
-        village: "Kamonyi",
-      },
-      nextOfKin: {
-        fullName: "Habimana Patrick",
-        relationship: "Brother",
-        phone: "0788765432",
-        email: "",
-        district: "Rulindo",
-        sector: "Base",
-        cell: "Rwamahwa",
-        village: "Kamonyi",
-      },
-    },
-  ],
-  savings: [
-    {
-      id: 101,
-      memberId: 1,
-      month: "2026-01",
-      paymentDate: "2026-01-08",
-      umugabane: 1,
-      ubwizigame: 2,
-      normalSaving: 30000,
-      penalty: 0,
-      totalReceived: 30000,
-    },
-    {
-      id: 102,
-      memberId: 2,
-      month: "2026-01",
-      paymentDate: "2026-01-12",
-      umugabane: 1,
-      ubwizigame: 4,
-      normalSaving: 50000,
-      penalty: 10000,
-      totalReceived: 60000,
-    },
-  ],
-  ingoboka: [
-    {
-      id: 201,
-      memberId: 1,
-      month: "2026-01",
-      paymentDate: "2026-01-08",
-      amount: 2000,
-    },
-    {
-      id: 202,
-      memberId: 2,
-      month: "2026-01",
-      paymentDate: "2026-01-12",
-      amount: 2000,
-    },
-  ],
-  loans: [
-    {
-      id: 301,
-      memberId: 1,
-      principal: 150000,
-      months: 6,
-      rate: 0.02,
-      purpose: "Small business inventory expansion",
-      applicationDate: "2026-02-01",
-      approvedDate: "2026-02-02",
-      status: "APPROVED",
-    },
-  ],
-  repayments: [
-    {
-      id: 401,
-      loanId: 301,
-      principalPaid: 25000,
-      interestPaid: 3000,
-      date: "2026-03-02",
-    },
-  ],
-  expenses: [
-    {
-      id: 501,
-      category: "Bank charges",
-      amount: 2500,
-      date: "2026-01-31",
-      description: "Monthly cooperative account maintenance fee",
-      recordedBy: "admin",
-    },
-  ],
-  loanApplications: [],
-};
-
-function money(val) {
-  return `${Math.round(Number(val) || 0).toLocaleString()} RWF`;
-}
-
-function dbaDate(str) {
-  if (!str) return new Date();
-  const d = new Date(str);
+const money = (v) => `${Math.round(Number(v) || 0).toLocaleString()} RWF`;
+const today = () => new Date().toISOString().slice(0, 10);
+const thisMonth = () => today().slice(0, 7);
+const dbaDate = (s) => {
+  const d = s ? new Date(s) : new Date();
   return isNaN(d.getTime()) ? new Date() : d;
+};
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+const sum = (arr, f) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
+
+function downloadFile(content, type, filename) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
-export default function App() {
-  const [lang, setLang] = useState("en");
-  const t = TRANSLATIONS[lang];
+function openPrint(title, body) {
+  const w = window.open("", "_blank", "width=780,height=680");
+  if (!w) return false;
+  w.document.write(
+    `<html><head><title>${esc(title)}</title></head><body style="font-family:Arial,sans-serif;padding:28px;color:#000">${body}<script>window.print()<\/script></body></html>`
+  );
+  w.document.close();
+  return true;
+}
 
-  const [db, setDb] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // Fallback to initial data
-    }
-    return INITIAL_DATA;
+function compressImage(file, max = 360) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL("image/jpeg", 0.8));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
   });
+}
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [db]);
-
-  const {
-    adminUsers,
-    members,
-    savings,
-    ingoboka,
-    loans,
-    repayments,
-    expenses,
-    loanApplications,
-  } = db;
-
-  const [currentUser, setCurrentUser] = useState(null);
-  const [activePage, setActivePage] = useState("dashboard");
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [toast, setToast] = useState(null);
-
-  const notify = (msg, type = "success") => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  // Login Form State
-  const [loginRole, setLoginRole] = useState("Administrator");
-  const [loginId, setLoginId] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-
-  // Admin: Members Form State
-  const [newMemberName, setNewMemberName] = useState("");
-  const [newMemberPhone, setNewMemberPhone] = useState("");
-  const [newMemberEmail, setNewMemberEmail] = useState("");
-  const [newMemberUbwizigame, setNewMemberUbwizigame] = useState(0);
-
-  const [editMemberId, setEditMemberId] = useState("");
-  const [editMemberName, setEditMemberName] = useState("");
-  const [editMemberPhone, setEditMemberPhone] = useState("");
-  const [editMemberEmail, setEditMemberEmail] = useState("");
-  const [editMemberUbwizigame, setEditMemberUbwizigame] = useState(0);
-  const [memberSearch, setMemberSearch] = useState("");
-
-  // Admin: Savings Form State
-  const [savingMemberId, setSavingMemberId] = useState("");
-  const [savingMonth, setSavingMonth] = useState("2026-12");
-  const [savingDate, setSavingDate] = useState("2026-12-12");
-  const [savingSearch, setSavingSearch] = useState("");
-
-  // Admin: Ingoboka Form State
-  const [ingobokaMemberId, setIngobokaMemberId] = useState("");
-  const [ingobokaMonth, setIngobokaMonth] = useState("2026-12");
-  const [ingobokaDate, setIngobokaDate] = useState("2026-12-12");
-  const [ingobokaAmount, setIngobokaAmount] = useState(2000);
-
-  // Admin: Loans Form State
-  const [loanMemberId, setLoanMemberId] = useState("");
-  const [loanAmount, setLoanAmount] = useState("");
-  const [loanMonths, setLoanMonths] = useState(6);
-  const [loanPurpose, setLoanPurpose] = useState("");
-
-  // Admin: Repayments Form State
-  const [repaymentLoanId, setRepaymentLoanId] = useState("");
-  const [repaymentPrincipal, setRepaymentPrincipal] = useState("");
-  const [repaymentInterest, setRepaymentInterest] = useState("");
-  const [repaymentDate, setRepaymentDate] = useState("2026-12-12");
-
-  // Admin: Expenses Form State
-  const [expenseCategory, setExpenseCategory] = useState("Guhemba");
-  const [expenseAmount, setExpenseAmount] = useState("");
-  const [expenseDate, setExpenseDate] = useState("2026-12-12");
-  const [expenseDescription, setExpenseDescription] = useState("");
-
-  // Admin: Reports Form State
-  const [reportType, setReportType] = useState("monthly");
-  const [reportYear, setReportYear] = useState("2026");
-  const [generatedReport, setGeneratedReport] = useState(null);
-
-  // Member: Password & Profile State
-  const [memberNewPassword, setMemberNewPassword] = useState("");
-  const [memberConfirmPassword, setMemberConfirmPassword] = useState("");
-
-  const [regForm, setRegForm] = useState({
-    fullName: "",
-    nationalId: "",
-    phone: "",
-    email: "",
-    district: "",
-    sector: "",
-    cell: "",
-    village: "",
-    passportPhoto: "",
-    adherenceMonth: "",
-    ubwizigame: 0,
-    kinName: "",
-    kinRelationship: "",
-    kinPhone: "",
-    kinEmail: "",
-    kinDistrict: "",
-    kinSector: "",
-    kinCell: "",
-    kinVillage: "",
-  });
-
-  const [memberLoanForm, setMemberLoanForm] = useState({
-    phone: "",
-    email: "",
-    bankName: "",
-    bankAccount: "",
-    amount: "",
-    district: "",
-    sector: "",
-    village: "",
-    idCopyName: "",
-  });
-
-  const [helpForm, setHelpForm] = useState({
-    phone: "",
-    question: "",
-  });
-
-  // =====================================================
-  // CORE DOMAIN HELPERS & CALCULATIONS
-  // =====================================================
-  const numberedMembers = useMemo(() => {
-    return members.map((m, idx) => ({
-      ...m,
-      registrationNumber:
-        m.registrationNumber || `DBA${String(idx + 1).padStart(3, "0")}`,
-    }));
-  }, [members]);
-
-  const memberById = (id) =>
-    numberedMembers.find((m) => Number(m.id) === Number(id));
-
-  const totalShares = (m) =>
-    (Number(m?.umugabane) || 1) + (Number(m?.ubwizigame) || 0);
-
+/* =====================================================================
+   DOMAIN CALCULATIONS (pure, built from the data the server returns)
+===================================================================== */
+function makeCalc({ members, savings, ingoboka, loans, repayments, expenses }) {
+  const memberById = (id) => members.find((m) => Number(m.id) === Number(id));
+  const totalShares = (m) => (Number(m?.umugabane) || 1) + (Number(m?.ubwizigame) || 0);
   const monthlySaving = (m) =>
-    (Number(m?.umugabane) || 1) * UMUGABANE_VALUE +
-    (Number(m?.ubwizigame) || 0) * UBWIZIGAME_VALUE;
-
+    (Number(m?.umugabane) || 1) * UMUGABANE_VALUE + (Number(m?.ubwizigame) || 0) * UBWIZIGAME_VALUE;
   const twelveMonthSaving = (m) => monthlySaving(m) * 12;
 
-  const memberSavingsTotal = (memberId) =>
-    savings
-      .filter((s) => Number(s.memberId) === Number(memberId))
-      .reduce((acc, s) => acc + Number(s.normalSaving || 0), 0);
+  const forMember = (arr, id) => arr.filter((x) => Number(x.memberId) === Number(id));
+  const savingsTotal = (id) => sum(forMember(savings, id), (s) => s.normalSaving);
+  const ingobokaTotal = (id) => sum(forMember(ingoboka, id), (i) => i.amount);
+  const penaltiesTotal = (id) => sum(forMember(savings, id), (s) => s.penalty);
 
-  const memberIngobokaTotal = (memberId) =>
-    ingoboka
-      .filter((i) => Number(i.memberId) === Number(memberId))
-      .reduce((acc, i) => acc + Number(i.amount || 0), 0);
+  const loanReps = (loanId) => repayments.filter((r) => Number(r.loanId) === Number(loanId));
+  const principalPaid = (loanId) => sum(loanReps(loanId), (r) => r.principalPaid);
+  const interestPaid = (loanId) => sum(loanReps(loanId), (r) => r.interestPaid);
+  const principalBalance = (loan) => Math.max(0, Number(loan.principal || 0) - principalPaid(loan.id));
 
-  const memberPenaltiesTotal = (memberId) =>
-    savings
-      .filter((s) => Number(s.memberId) === Number(memberId))
-      .reduce((acc, s) => acc + Number(s.penalty || 0), 0);
-
-  const loanPrincipalPaid = (loanId) =>
-    repayments
-      .filter((r) => Number(r.loanId) === Number(loanId))
-      .reduce((acc, r) => acc + Number(r.principalPaid ?? r.amount ?? 0), 0);
-
-  const repaymentInterestPaid = (loanId) =>
-    repayments
-      .filter((r) => Number(r.loanId) === Number(loanId))
-      .reduce((acc, r) => acc + Number(r.interestPaid || 0), 0);
-
-  const loanPrincipalBalance = (loan) =>
-    Math.max(0, Number(loan.principal || 0) - loanPrincipalPaid(loan.id));
-
-  const loanInterestAccrued = (loan) => {
+  const interestAccrued = (loan) => {
     if (loan.status !== "APPROVED" && loan.status !== "PAID") return 0;
     const start = dbaDate(loan.approvedDate || loan.applicationDate);
-    const now = new Date("2026-12-12");
-    const monthsElapsed = Math.max(
+    const now = new Date();
+    const elapsed = Math.max(
       1,
-      (now.getFullYear() - start.getFullYear()) * 12 +
-        (now.getMonth() - start.getMonth()) +
-        1
+      (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth()) + 1
     );
     const rate = Number(loan.rate || LOAN_RATE);
-    const bal = loanPrincipalBalance(loan);
-    const paidInt = repaymentInterestPaid(loan.id);
-    const estimatedAccrued = Math.max(
-      paidInt,
-      Math.round(
-        Number(loan.principal || 0) *
-          rate *
-          Math.min(monthsElapsed, loan.months || 12)
-      )
-    );
-    return bal <= 0 ? paidInt : estimatedAccrued;
+    const paid = interestPaid(loan.id);
+    if (principalBalance(loan) <= 0) return paid;
+    return Math.max(paid, Math.round(Number(loan.principal || 0) * rate * Math.min(elapsed, loan.months || 12)));
+  };
+  const interestDue = (loan) => Math.max(0, interestAccrued(loan) - interestPaid(loan.id));
+  const monthlyInterest = (loan) => Math.round(principalBalance(loan) * Number(loan.rate || LOAN_RATE));
+
+  const activeLoans = (id) => loans.filter((l) => Number(l.memberId) === Number(id) && l.status === "APPROVED");
+  const memberPrincipalBalance = (id) => sum(activeLoans(id), principalBalance);
+  const memberLoansTotal = (id) => memberPrincipalBalance(id) + sum(activeLoans(id), interestDue);
+  const availableLoan = (m) => (m ? Math.max(0, twelveMonthSaving(m) - memberPrincipalBalance(m.id)) : 0);
+
+  const totalSav = sum(savings, (s) => s.normalSaving);
+  const totalIng = sum(ingoboka, (i) => i.amount);
+  const totalPen = sum(savings, (s) => s.penalty);
+  const totalExp = sum(expenses, (e) => e.amount);
+  const totalInt = sum(repayments, (r) => r.interestPaid);
+  const activePrincipal = sum(loans.filter((l) => l.status === "APPROVED"), principalBalance);
+  const stats = {
+    totalMembers: members.length,
+    totalSav,
+    totalIng,
+    totalPen,
+    totalExp,
+    totalInt,
+    activePrincipal,
+    availableCash: totalSav + totalIng + totalPen + totalInt - activePrincipal - totalExp,
   };
 
-  const loanInterestDue = (loan) =>
-    Math.max(0, loanInterestAccrued(loan) - repaymentInterestPaid(loan.id));
-
-  const monthlyInterestOnBalance = (loan) =>
-    Math.round(loanPrincipalBalance(loan) * Number(loan.rate || LOAN_RATE));
-
-  const memberPrincipalBalance = (memberId) =>
-    loans
-      .filter(
-        (l) => Number(l.memberId) === Number(memberId) && l.status === "APPROVED"
-      )
-      .reduce((acc, l) => acc + loanPrincipalBalance(l), 0);
-
-  const memberAccruedInterestDue = (memberId) =>
-    loans
-      .filter(
-        (l) => Number(l.memberId) === Number(memberId) && l.status === "APPROVED"
-      )
-      .reduce((acc, l) => acc + loanInterestDue(l), 0);
-
-  const memberMonthlyInterestDue = (memberId) =>
-    loans
-      .filter(
-        (l) => Number(l.memberId) === Number(memberId) && l.status === "APPROVED"
-      )
-      .reduce((acc, l) => acc + monthlyInterestOnBalance(l), 0);
-
-  const memberLoansTotal = (memberId) =>
-    memberPrincipalBalance(memberId) + memberAccruedInterestDue(memberId);
-
-  const availableLoanForMember = (m) => {
-    if (!m) return 0;
-    return Math.max(0, twelveMonthSaving(m) - memberPrincipalBalance(m.id));
-  };
-
-  const currentMember = useMemo(() => {
-    if (currentUser?.role !== "Member") return null;
-    return memberById(currentUser.memberId);
-  }, [currentUser, numberedMembers]);
-
-  useEffect(() => {
-    if (currentMember) {
-      setRegForm({
-        fullName: currentMember.fullName || "",
-        nationalId: currentMember.nationalId || "",
-        phone: currentMember.phone || "",
-        email: currentMember.email || "",
-        district: currentMember.address?.district || "",
-        sector: currentMember.address?.sector || "",
-        cell: currentMember.address?.cell || "",
-        village: currentMember.address?.village || "",
-        passportPhoto: currentMember.passportPhoto || "",
-        adherenceMonth: currentMember.adherenceMonth || "",
-        ubwizigame: currentMember.ubwizigame || 0,
-        kinName: currentMember.nextOfKin?.fullName || "",
-        kinRelationship: currentMember.nextOfKin?.relationship || "",
-        kinPhone: currentMember.nextOfKin?.phone || "",
-        kinEmail: currentMember.nextOfKin?.email || "",
-        kinDistrict: currentMember.nextOfKin?.district || "",
-        kinSector: currentMember.nextOfKin?.sector || "",
-        kinCell: currentMember.nextOfKin?.cell || "",
-        kinVillage: currentMember.nextOfKin?.village || "",
-      });
-      setMemberLoanForm((prev) => ({
-        ...prev,
-        phone: currentMember.phone || "",
-        email: currentMember.email || "",
-        district: currentMember.address?.district || "",
-        sector: currentMember.address?.sector || "",
-        village: currentMember.address?.village || "",
-      }));
-      setHelpForm((prev) => ({
-        ...prev,
-        phone: currentMember.phone || "",
-      }));
-    }
-  }, [currentMember?.id]);
-
-  // =====================================================
-  // DASHBOARD & ANALYTICS AGGREGATIONS
-  // =====================================================
-  const dashboardStats = useMemo(() => {
-    const totalSav = savings.reduce(
-      (a, s) => a + Number(s.normalSaving || 0),
-      0
-    );
-    const totalIng = ingoboka.reduce((a, i) => a + Number(i.amount || 0), 0);
-    const totalPen = savings.reduce((a, s) => a + Number(s.penalty || 0), 0);
-    const totalExp = expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
-    const totalIntCollected = repayments.reduce(
-      (a, r) => a + Number(r.interestPaid || 0),
-      0
-    );
-    const activeLoansPrincipal = loans
-      .filter((l) => l.status === "APPROVED")
-      .reduce((a, l) => a + loanPrincipalBalance(l), 0);
-
-    const availableCash =
-      totalSav +
-      totalIng +
-      totalPen +
-      totalIntCollected -
-      activeLoansPrincipal -
-      totalExp;
-
-    return {
-      totalMembers: numberedMembers.length,
-      totalSav,
-      totalIng,
-      totalPen,
-      totalExp,
-      totalIntCollected,
-      activeLoansPrincipal,
-      availableCash,
-    };
-  }, [numberedMembers, savings, ingoboka, expenses, repayments, loans]);
-
-  const memberTimeline = useMemo(() => {
-    if (!currentMember) return [];
-    const monthSet = new Set();
-    savings
-      .filter((s) => Number(s.memberId) === Number(currentMember.id))
-      .forEach((s) => monthSet.add(s.month));
-    ingoboka
-      .filter((i) => Number(i.memberId) === Number(currentMember.id))
-      .forEach((i) => monthSet.add(i.month));
-
-    const memberLoanIds = loans
-      .filter((l) => Number(l.memberId) === Number(currentMember.id))
-      .map((l) => Number(l.id));
-
-    repayments
-      .filter((r) => memberLoanIds.includes(Number(r.loanId)))
-      .forEach((r) => {
-        if (r.date) monthSet.add(r.date.slice(0, 7));
-      });
-
-    const sortedMonths = Array.from(monthSet).sort();
+  const timeline = (id) => {
+    const months = new Set();
+    forMember(savings, id).forEach((s) => months.add(s.month));
+    forMember(ingoboka, id).forEach((i) => months.add(i.month));
     let cumulative = 0;
-
-    return sortedMonths.map((month) => {
-      const sav = savings
-        .filter(
-          (s) =>
-            Number(s.memberId) === Number(currentMember.id) && s.month === month
-        )
-        .reduce((a, s) => a + Number(s.normalSaving || 0), 0);
-
-      const ing = ingoboka
-        .filter(
-          (i) =>
-            Number(i.memberId) === Number(currentMember.id) && i.month === month
-        )
-        .reduce((a, i) => a + Number(i.amount || 0), 0);
-
-      const pen = savings
-        .filter(
-          (s) =>
-            Number(s.memberId) === Number(currentMember.id) && s.month === month
-        )
-        .reduce((a, s) => a + Number(s.penalty || 0), 0);
-
-      const pPaid = repayments
-        .filter(
-          (r) =>
-            memberLoanIds.includes(Number(r.loanId)) &&
-            r.date &&
-            r.date.startsWith(month)
-        )
-        .reduce((a, r) => a + Number(r.principalPaid || 0), 0);
-
-      const iPaid = repayments
-        .filter(
-          (r) =>
-            memberLoanIds.includes(Number(r.loanId)) &&
-            r.date &&
-            r.date.startsWith(month)
-        )
-        .reduce((a, r) => a + Number(r.interestPaid || 0), 0);
-
-      cumulative += sav + ing;
-
-      return { month, sav, ing, pen, pPaid, iPaid, cumulative };
-    });
-  }, [currentMember, savings, ingoboka, loans, repayments]);
-
-  // =====================================================
-  // AUTH HANDLERS
-  // =====================================================
-  const handleLogin = (e) => {
-    e.preventDefault();
-    const idTrim = loginId.trim();
-    const passTrim = loginPassword.trim();
-
-    if (loginRole === "Administrator") {
-      const admin = adminUsers.find(
-        (u) =>
-          u.username.toLowerCase() === idTrim.toLowerCase() &&
-          u.password === passTrim
-      );
-      if (!admin) {
-        notify(
-          lang === "rw"
-            ? "Izina ry'umuyobozi cyangwa ijambo ry'ibanga si byo."
-            : "Invalid administrator username or password.",
-          "error"
-        );
-        return;
-      }
-      setCurrentUser({
-        role: "Administrator",
-        username: admin.username,
+    return Array.from(months)
+      .sort()
+      .map((month) => {
+        const sav = sum(forMember(savings, id).filter((s) => s.month === month), (s) => s.normalSaving);
+        const ing = sum(forMember(ingoboka, id).filter((i) => i.month === month), (i) => i.amount);
+        const pen = sum(forMember(savings, id).filter((s) => s.month === month), (s) => s.penalty);
+        cumulative += sav + ing;
+        return { month, sav, ing, pen, cumulative };
       });
-      setActivePage("dashboard");
-      setMobileMenuOpen(false);
-      setLoginId("");
-      setLoginPassword("");
-      notify(
-        lang === "rw"
-          ? `Murakaza neza, ${admin.username}`
-          : `Welcome back, ${admin.username}`
-      );
-    } else {
-      const member = numberedMembers.find(
-        (m) =>
-          (m.registrationNumber.toLowerCase() === idTrim.toLowerCase() ||
-            m.phone === idTrim) &&
-          m.password === passTrim
-      );
-      if (!member) {
-        notify(
-          lang === "rw"
-            ? "Nomero y'umunyamuryango / telefoni cyangwa ijambo ry'ibanga si byo."
-            : "Invalid Member Registration ID / Phone or Password.",
-          "error"
-        );
-        return;
-      }
-      setCurrentUser({
-        role: "Member",
-        memberId: member.id,
-        fullName: member.fullName,
-      });
-      setActivePage("memberHome");
-      setMobileMenuOpen(false);
-      setLoginId("");
-      setLoginPassword("");
-      notify(`Murakaza neza, ${member.fullName}`);
-    }
   };
 
-  const handleLogout = () => {
-    setCurrentUser(null);
-    setMobileMenuOpen(false);
-    notify(lang === "rw" ? "Mwasohotse neza." : "Logged out successfully.");
+  return {
+    memberById, totalShares, monthlySaving, twelveMonthSaving, savingsTotal, ingobokaTotal,
+    penaltiesTotal, principalPaid, interestPaid, principalBalance, interestAccrued, interestDue,
+    monthlyInterest, memberPrincipalBalance, memberLoansTotal, availableLoan, stats, timeline,
   };
+}
 
-  // =====================================================
-  // ADMIN ACTION HANDLERS
-  // =====================================================
-  const handleRegisterMember = (e) => {
-    e.preventDefault();
-    if (!newMemberName.trim() || !newMemberPhone.trim()) {
-      notify("Full name and phone number are required.", "error");
-      return;
-    }
-    const nextId =
-      members.length > 0 ? Math.max(...members.map((m) => Number(m.id))) + 1 : 1;
-    const regNo = `DBA${String(nextId).padStart(3, "0")}`;
-
-    const created = {
-      id: nextId,
-      registrationNumber: regNo,
-      fullName: newMemberName.trim(),
-      phone: newMemberPhone.trim(),
-      email: newMemberEmail.trim(),
-      nationalId: "",
-      umugabane: 1,
-      ubwizigame: Number(newMemberUbwizigame) || 0,
-      password: "123",
-      adherenceMonth: "2026-12",
-      registered: "2026-12-12",
-      passportPhoto: "",
-      address: { district: "", sector: "", cell: "", village: "" },
-      nextOfKin: {
-        fullName: "",
-        relationship: "",
-        phone: "",
-        email: "",
-        district: "",
-        sector: "",
-        cell: "",
-        village: "",
-      },
-    };
-
-    setDb((prev) => ({
-      ...prev,
-      members: [...prev.members, created],
-    }));
-
-    setNewMemberName("");
-    setNewMemberPhone("");
-    setNewMemberEmail("");
-    setNewMemberUbwizigame(0);
-    notify(`Member registered (${regNo}) with default password: 123`);
-  };
-
-  const handleSelectEditMember = (id) => {
-    setEditMemberId(id);
-    const m = memberById(id);
-    if (m) {
-      setEditMemberName(m.fullName);
-      setEditMemberPhone(m.phone);
-      setEditMemberEmail(m.email || "");
-      setEditMemberUbwizigame(m.ubwizigame || 0);
-    }
-  };
-
-  const handleUpdateMember = (e) => {
-    e.preventDefault();
-    if (!editMemberId) {
-      notify("Please select a member to edit.", "error");
-      return;
-    }
-    setDb((prev) => ({
-      ...prev,
-      members: prev.members.map((m) =>
-        Number(m.id) === Number(editMemberId)
-          ? {
-              ...m,
-              fullName: editMemberName.trim() || m.fullName,
-              phone: editMemberPhone.trim() || m.phone,
-              email: editMemberEmail.trim(),
-              ubwizigame: Number(editMemberUbwizigame),
-            }
-          : m
-      ),
-    }));
-    notify("Member details updated.");
-  };
-
-  const handleDeleteMember = (id) => {
-    if (!window.confirm("Delete this member record?")) return;
-    setDb((prev) => ({
-      ...prev,
-      members: prev.members.filter((m) => Number(m.id) !== Number(id)),
-    }));
-    notify("Member deleted.");
-  };
-
-  const handleRecordSaving = (e) => {
-    e.preventDefault();
-    const m = memberById(savingMemberId);
-    if (!m) {
-      notify("Select a valid member.", "error");
-      return;
-    }
-    const day = Number((savingDate || "").split("-")[2] || 1);
-    const normalSaving = monthlySaving(m);
-    const penalty = day > 10 ? Math.round(normalSaving * 0.2) : 0;
-    const totalReceived = normalSaving + penalty;
-
-    const record = {
-      id: Date.now(),
-      memberId: m.id,
-      month: savingMonth,
-      paymentDate: savingDate,
-      umugabane: m.umugabane || 1,
-      ubwizigame: m.ubwizigame || 0,
-      normalSaving,
-      penalty,
-      totalReceived,
-    };
-
-    setDb((prev) => ({
-      ...prev,
-      savings: [record, ...prev.savings],
-    }));
-    notify(
-      `Savings recorded for ${m.fullName}: ${money(totalReceived)}${
-        penalty > 0 ? ` (includes ${money(penalty)} late penalty)` : ""
-      }`
-    );
-  };
-
-  const handleRecordIngoboka = (e) => {
-    e.preventDefault();
-    const m = memberById(ingobokaMemberId);
-    if (!m) {
-      notify("Select a member first.", "error");
-      return;
-    }
-    const amt = Number(ingobokaAmount);
-    if (amt < INGOBOKA_VALUE) {
-      notify("Ingoboka amount cannot be less than 2,000 RWF.", "error");
-      return;
-    }
-
-    const record = {
-      id: Date.now(),
-      memberId: m.id,
-      month: ingobokaMonth,
-      paymentDate: ingobokaDate,
-      amount: amt,
-    };
-
-    setDb((prev) => ({
-      ...prev,
-      ingoboka: [record, ...prev.ingoboka],
-    }));
-    notify(`Ingoboka of ${money(amt)} recorded for ${m.fullName}.`);
-  };
-
-  const selectedLoanMember = memberById(loanMemberId);
-  const calcLimit = selectedLoanMember
-    ? twelveMonthSaving(selectedLoanMember)
-    : 0;
-  const calcExisting = selectedLoanMember
-    ? memberPrincipalBalance(selectedLoanMember.id)
-    : 0;
-  const calcAvailable = selectedLoanMember
-    ? availableLoanForMember(selectedLoanMember)
-    : 0;
-  const calcFirstMonthInterest = Math.round(
-    (Number(loanAmount) || 0) * LOAN_RATE
+/* ---------- printing & exports ---------- */
+function printStatement(calc, id) {
+  const m = calc.memberById(id);
+  if (!m) return;
+  openPrint(
+    `DBA Statement - ${m.fullName}`,
+    `<h2 style="color:#0038a8;margin-bottom:4px">DUFASHANYE BAREZI AGAHENEREZO (DBA)</h2>
+     <p style="margin-top:0;color:#333">Official Member Financial Statement</p><hr/>
+     <p><b>Reg No:</b> ${esc(m.registrationNumber)} | <b>Name:</b> ${esc(m.fullName)} | <b>Phone:</b> ${esc(m.phone)}</p>
+     <p><b>Umugabane:</b> ${m.umugabane || 1} | <b>Ubwizigame:</b> ${m.ubwizigame || 0} | <b>Total Shares:</b> ${calc.totalShares(m)}</p>
+     <table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;margin-top:16px">
+       <tr style="background:#f4f6f8"><th align="left">Category</th><th align="right">Amount</th></tr>
+       <tr><td>Total Normal Savings</td><td align="right">${money(calc.savingsTotal(m.id))}</td></tr>
+       <tr><td>Total Ingoboka</td><td align="right">${money(calc.ingobokaTotal(m.id))}</td></tr>
+       <tr><td>Total Penalties</td><td align="right">${money(calc.penaltiesTotal(m.id))}</td></tr>
+       <tr><td>Outstanding Loan Balance</td><td align="right">${money(calc.memberLoansTotal(m.id))}</td></tr>
+     </table>
+     <p style="margin-top:24px;font-size:12px;color:#333">Generated on ${new Date().toLocaleDateString()}</p>`
   );
+}
 
-  const handleApplyLoan = (e) => {
-    e.preventDefault();
-    if (!selectedLoanMember) {
-      notify("Select a member.", "error");
-      return;
-    }
-    const amt = Number(loanAmount);
-    if (amt <= 0) {
-      notify("Enter a valid loan amount.", "error");
-      return;
-    }
-    if (amt > calcAvailable) {
-      notify(
-        `Requested amount exceeds available limit (${money(calcAvailable)}).`,
-        "error"
-      );
-      return;
-    }
-
-    const newLoan = {
-      id: Date.now(),
-      memberId: selectedLoanMember.id,
-      principal: amt,
-      months: Number(loanMonths) || 1,
-      rate: LOAN_RATE,
-      purpose: loanPurpose.trim(),
-      applicationDate: "2026-12-12",
-      approvedDate: "",
-      status: "PENDING",
-    };
-
-    setDb((prev) => ({
-      ...prev,
-      loans: [newLoan, ...prev.loans],
-    }));
-    setLoanAmount("");
-    setLoanPurpose("");
-    notify("Loan application submitted for approval.");
-  };
-
-  const handleApproveLoan = (loanId) => {
-    setDb((prev) => ({
-      ...prev,
-      loans: prev.loans.map((l) =>
-        l.id === loanId
-          ? { ...l, status: "APPROVED", approvedDate: "2026-12-12" }
-          : l
-      ),
-    }));
-    notify("Loan approved.");
-  };
-
-  const handleRejectLoan = (loanId) => {
-    setDb((prev) => ({
-      ...prev,
-      loans: prev.loans.map((l) =>
-        l.id === loanId ? { ...l, status: "REJECTED" } : l
-      ),
-    }));
-    notify("Loan rejected.", "error");
-  };
-
-  const selectedRepaymentLoan = loans.find(
-    (l) => Number(l.id) === Number(repaymentLoanId)
+function printReceipt(calc, s) {
+  const m = calc.memberById(s.memberId);
+  openPrint(
+    "DBA Payment Receipt",
+    `<h3 style="color:#0038a8">DUFASHANYE BAREZI AGAHENEREZO</h3><p><b>Contribution Receipt</b></p><hr/>
+     <p><b>Member:</b> ${esc(m?.fullName)} (${esc(m?.registrationNumber)})</p>
+     <p><b>Month:</b> ${esc(s.month)}</p><p><b>Payment Date:</b> ${esc(s.paymentDate)}</p>
+     <p><b>Normal Saving:</b> ${money(s.normalSaving)}</p><p><b>Late Penalty:</b> ${money(s.penalty)}</p>
+     <p><b>Total Received:</b> <b>${money(s.totalReceived)}</b></p>`
   );
+}
 
-  const handleMakeRepayment = (e) => {
-    e.preventDefault();
-    if (!selectedRepaymentLoan) {
-      notify("Select an active loan.", "error");
-      return;
-    }
-    const pPaid = Number(repaymentPrincipal) || 0;
-    const iPaid = Number(repaymentInterest) || 0;
-    if (pPaid <= 0 && iPaid <= 0) {
-      notify("Enter capital or interest installment amount.", "error");
-      return;
-    }
+function exportCsv(calc, members) {
+  const rows = [
+    ["Reg No", "Full Name", "Phone", "Umugabane", "Ubwizigame", "Total Savings", "Total Ingoboka", "Penalties", "Outstanding Loan"],
+    ...members.map((m) => [
+      m.registrationNumber, m.fullName, m.phone, m.umugabane || 1, m.ubwizigame || 0,
+      calc.savingsTotal(m.id), calc.ingobokaTotal(m.id), calc.penaltiesTotal(m.id), calc.memberLoansTotal(m.id),
+    ]),
+  ];
+  downloadFile(
+    "\ufeff" + rows.map((r) => r.map(csvCell).join(",")).join("\n"),
+    "text/csv;charset=utf-8;",
+    `DBA_Financial_Report_${today()}.csv`
+  );
+}
 
-    const newRep = {
-      id: Date.now(),
-      loanId: selectedRepaymentLoan.id,
-      principalPaid: pPaid,
-      interestPaid: iPaid,
-      date: repaymentDate,
-    };
+/* =====================================================================
+   TRANSLATIONS (public landing page)
+===================================================================== */
+const TR = {
+  en: {
+    org: "DUFASHANYE BAREZI AGAHENEREZO",
+    nav: ["Personal", "Business", "About", "Support", "Report a concern"],
+    login: "Login",
+    open: "Open account",
+    logout: "Logout",
+    heroTitle: "Shared discipline for everyone, anywhere.",
+    heroSub:
+      "Manage Umugabane, Ubwizigame, Ingoboka, loans, repayments and expenses in one clear workspace built for your cooperative.",
+    cta1: "Become a DBA member",
+    cta2: "See how it works",
+    standards: "Contribution standards",
+    std: [
+      ["Umugabane", "10,000 RWF", "Monthly share"],
+      ["Ubwizigame", "10,000 RWF", "Per share, up to 10"],
+      ["Ingoboka", "2,000 RWF", "Solidarity fund"],
+      ["Loan interest", "2% / month", "Paid after the 10th: +20%"],
+    ],
+    howTitle: "Four simple steps to a disciplined savings life",
+    howSub: "From your first registration to your first loan, every step is recorded and visible to you.",
+    steps: [
+      ["Register", "Open your member account with your name, phone number and the number of Ubwizigame shares you want."],
+      ["Contribute monthly", "Pay Umugabane, your Ubwizigame shares and Ingoboka on or before the 10th of each month."],
+      ["Build your limit", "Your loan limit grows to 12 months of your normal savings."],
+      ["Borrow and repay", "Apply, get approved, then repay capital and 2% monthly interest on the balance."],
+    ],
+    rolesTitle: "Savings tailored for you",
+    rolesSub: "Whatever you do, DBA gives you the same clear rules and the same transparent records.",
+    roles: [
+      ["Teachers and professionals", "Build steady monthly savings with clear share tracking."],
+      ["Small businesses", "Grow through disciplined tontine credit and transparent records."],
+      ["Diaspora members", "Stay connected from afar with structured monthly contributions and statements."],
+      ["Farmers and cooperatives", "Cultivate your future through solidarity and timely repayments."],
+    ],
+    featTitle: "Everything your cooperative needs in one place",
+    featSub: "Simple tools that replace notebooks, spreadsheets and guesswork.",
+    feats: [
+      ["Monthly tracking", "Record every contribution cleanly, with late penalties calculated for you."],
+      ["Statements and receipts", "Print member statements and payment receipts in one click."],
+      ["CSV and JSON exports", "Download spreadsheets and full backups whenever you need them."],
+      ["Loan and repayment ledger", "Track capital and 2% monthly interest separately."],
+      ["Expenses and Ingoboka", "Keep the solidarity fund and operating costs apart."],
+    ],
+    portal: "Open the member / admin portal",
+    shareTitle: "Share rules you can fully control",
+    shareDesc:
+      "Track Umugabane, Ubwizigame shares (up to 10), Ingoboka, loan capacity and late penalties with full clarity.",
+    shareList: ["12-month loan limit", "Instant statement and receipt printing", "Separate capital and interest logs", "20% penalty after the 10th"],
+    saveTitle: "A savings structure that builds discipline",
+    saveDesc:
+      "Structured monthly savings of 10,000 RWF Umugabane plus 10,000 RWF per Ubwizigame share, with a separate 2,000 RWF Ingoboka.",
+    saveCards: [
+      ["Security", "Savings, Ingoboka, penalties and expenses are tracked separately."],
+      ["Stability", "Records live in a secure online database with backup exports."],
+    ],
+    calcTitle: "Plan your loan with our calculator",
+    calcSub: "Enter the amount, period and rate to see what each month would cost.",
+    fxTitle: "Quick currency check",
+    eligTitle: "Check your loan eligibility",
+    eligDesc: "You can borrow up to 12 months of your normal Umugabane and Ubwizigame savings, at 2% monthly interest.",
+    aboutTitle: "About DBA",
+    aboutText:
+      "Dufashanye Barezi Agahenerezo is a member-owned tontine. We save together every month, support each other through Ingoboka, and lend to members at a fair, published rate.",
+    aboutPoints: ["Member-owned and transparent", "Fair, published loan rules", "Every payment recorded and receipted"],
+    faqTitle: "Frequently asked questions",
+    faqs: [
+      ["What contributions and shares do you offer?", "Umugabane is 10,000 RWF per month, Ubwizigame is 10,000 RWF per share per month (up to 10 shares), and Ingoboka is 2,000 RWF per month."],
+      ["How can I contact support?", `Sign in and use the Help page, or write to ${SUPPORT_EMAIL}.`],
+      ["How are loan limits and late penalties calculated?", "Your loan limit equals 12 months of normal savings, at 2% monthly interest. Payments made after the 10th carry a 20% penalty."],
+    ],
+    appTitle: "Use DBA from any browser or phone",
+    appSub: "The layout adapts to desktop, tablet and mobile screens.",
+    contactTitle: "Support and confidential reporting",
+    contactSub: "Questions, complaints or concerns about how the cooperative is run? Reach us directly.",
+    hours: "Mon-Fri 9AM-5PM, Sat 9AM-1PM, Sun closed",
+    motto: "Financially transforming lives",
+  },
+  rw: {
+    org: "DUFASHANYE BAREZI AGAHENEREZO",
+    nav: ["Abanyamuryango", "Ubucuruzi", "Abo Turi Bo", "Ubufasha", "Gutanga Amakuru"],
+    login: "Injira",
+    open: "Fungura konti",
+    logout: "Sohoka",
+    heroTitle: "Ikinyabupfura cy'ubwizigame kuri buri wese, aho ari hose.",
+    heroSub:
+      "Cunga Umugabane, Ubwizigame, Ingoboka, inguzanyo, kwishyura n'amafaranga yasohotse mu rubuga rumwe rusobanutse.",
+    cta1: "Ba umunyamuryango wa DBA",
+    cta2: "Reba uko bikora",
+    standards: "Imisanzu isanzwe",
+    std: [
+      ["Umugabane", "10,000 RWF", "Ku kwezi"],
+      ["Ubwizigame", "10,000 RWF", "Ku mugabane, kugeza ku 10"],
+      ["Ingoboka", "2,000 RWF", "Ikigega cy'ubufatanye"],
+      ["Inyungu y'inguzanyo", "2% / ukwezi", "Nyuma y'itariki 10: +20%"],
+    ],
+    howTitle: "Intambwe enye zoroshye zo kwizigama neza",
+    howSub: "Kuva wiyandikisha kugeza ubonye inguzanyo, byose birandikwa kandi ukabibona.",
+    steps: [
+      ["Iyandikishe", "Fungura konti n'amazina yawe, telefoni n'umubare w'imigabane y'Ubwizigame ushaka."],
+      ["Tanga umusanzu buri kwezi", "Ishyura Umugabane, Ubwizigame na Ingoboka bitarenze itariki 10 y'ukwezi."],
+      ["Wubake ubushobozi", "Inguzanyo ushobora gufata ingana n'ubwizigame bw'amezi 12."],
+      ["Fata inguzanyo wishyure", "Saba, wemererwe, hanyuma wishyure igishoro n'inyungu ya 2% ku kwezi."],
+    ],
+    rolesTitle: "Ubwizigame bujyanye n'icyo ukora",
+    rolesSub: "Uko waba ukora kose, DBA iguha amategeko n'inyandiko bisobanutse.",
+    roles: [
+      ["Abarimu n'abakozi", "Kwiyubaka binyuze mu bwizigame buhoraho no gukurikirana imigabane."],
+      ["Ubucuruzi buto", "Gukura binyuze mu nguzanyo z'ikimina n'inyandiko zisobanutse."],
+      ["Abari muri diaspora", "Gukomeza gukurikirana ubwizigame bwawe aho uri hose."],
+      ["Abahinzi n'amakoperative", "Gutegura ejo hazaza binyuze mu bufatanye no kwishyura ku gihe."],
+    ],
+    featTitle: "Ibyo ikimina cyawe gikeneye byose ahantu hamwe",
+    featSub: "Ibikoresho byoroshye bisimbura amakayi n'imbonerahamwe zigoye.",
+    feats: [
+      ["Gukurikirana buri kwezi", "Andika imisanzu neza, ibihano by'ubukererwe bikibarirwa."],
+      ["Inyemezabwishyu n'amafishi", "Capa amafishi n'inyemezabwishyu byihuse."],
+      ["Gukuramo CSV na JSON", "Bika kopi z'amakuru yose igihe ushakiye."],
+      ["Inguzanyo no kwishyura", "Kurikirana igishoro n'inyungu ya 2% ukwazo."],
+      ["Ingoboka n'amafaranga yasohotse", "Tandukanya ibigega neza."],
+    ],
+    portal: "Fungura urubuga rw'abanyamuryango / Admin",
+    shareTitle: "Amategeko y'imigabane wigenzurira",
+    shareDesc: "Kurikirana Umugabane, imigabane y'Ubwizigame (kugeza ku 10), Ingoboka n'ibihano by'ubukererwe.",
+    shareList: ["Imbibi z'inguzanyo y'amezi 12", "Capa amafishi n'inyemezabwishyu", "Igishoro n'inyungu bitandukanye", "Igihano cya 20% nyuma y'itariki 10"],
+    saveTitle: "Uburyo bw'ubwizigame bwubaka ikinyabupfura",
+    saveDesc: "Umugabane 10,000 RWF n'Ubwizigame 10,000 RWF ku mugabane, hamwe na Ingoboka ya 2,000 RWF.",
+    saveCards: [
+      ["Umutekano", "Ubwizigame, Ingoboka, ibihano n'amafaranga yasohotse bikurikiranwa ukwabyo."],
+      ["Ubudahungabana", "Amakuru abikwa kuri murandasi mu buryo bwizewe, hakaba na kopi."],
+    ],
+    calcTitle: "Bara inguzanyo yawe ukoresheje imashini ibara",
+    calcSub: "Andika umubare, igihe n'inyungu urebe ibyo uzishyura buri kwezi.",
+    fxTitle: "Ivunjisha ryihuse",
+    eligTitle: "Reba ubushobozi bwo kuguza",
+    eligDesc: "Ushobora kuguza ingana n'ubwizigame bw'amezi 12, ku nyungu ya 2% ku kwezi.",
+    aboutTitle: "Abo turi bo",
+    aboutText:
+      "Dufashanye Barezi Agahenerezo ni ikimina cy'abanyamuryango. Twizigama buri kwezi, dufashanya binyuze muri Ingoboka, kandi tuguriza abanyamuryango ku nyungu isobanutse.",
+    aboutPoints: ["Ni icy'abanyamuryango kandi kirasobanutse", "Amategeko y'inguzanyo asobanutse", "Buri musanzu urandikwa ugatangirwa inyemezabwishyu"],
+    faqTitle: "Ibibazo bikunze kubazwa",
+    faqs: [
+      ["Ni iyihe misanzu n'imigabane itangwa?", "Umugabane ni 10,000 RWF ku kwezi, Ubwizigame ni 10,000 RWF ku mugabane (kugeza ku 10), Ingoboka ni 2,000 RWF ku kwezi."],
+      ["Nabona nte ubufasha?", `Injira ukoreshe urupapuro rw'Ubufasha, cyangwa wandike kuri ${SUPPORT_EMAIL}.`],
+      ["Inguzanyo n'igihano cy'ubukererwe bibarwa bite?", "Inguzanyo ingana n'ubwizigame bw'amezi 12 ku nyungu ya 2% ku kwezi. Kwishyura nyuma y'itariki 10 hiyongeraho 20%."],
+    ],
+    appTitle: "Koresha DBA kuri mudasobwa cyangwa telefoni",
+    appSub: "Urubuga ruhuza n'ubunini bw'ikinyamakuru cyose.",
+    contactTitle: "Ubufasha no gutanga amakuru mu ibanga",
+    contactSub: "Ufite ikibazo, ikirego cyangwa impungenge ku miyoborere? Twandikire.",
+    hours: "Kuwa 1-5: 9AM-5PM, Kuwa 6: 9AM-1PM, Ku cyumweru: Hafunze",
+    motto: "Guhindura imibereho binyuze mu bwizigame",
+  },
+};
 
-    const newBalance = Math.max(
-      0,
-      loanPrincipalBalance(selectedRepaymentLoan) - pPaid
-    );
+/* =====================================================================
+   UI PRIMITIVES
+===================================================================== */
+const TONE = {
+  blue: { border: "border-l-[#0038a8]", text: "text-[#0038a8]", bg: "bg-[#0038a8]" },
+  green: { border: "border-l-[#15803d]", text: "text-[#15803d]", bg: "bg-[#15803d]" },
+  orange: { border: "border-l-[#ff4500]", text: "text-[#ff4500]", bg: "bg-[#ff4500]" },
+};
+const BTN = {
+  primary: "bg-[#0038a8] hover:bg-[#002878] text-white",
+  success: "bg-[#15803d] hover:bg-[#166534] text-white",
+  danger: "bg-[#ff4500] hover:bg-[#d93b00] text-white",
+  light: "bg-white hover:bg-slate-100 text-[#0038a8] border border-slate-200",
+  outline: "bg-transparent hover:bg-white/10 text-white border border-white/50",
+};
 
-    setDb((prev) => ({
-      ...prev,
-      repayments: [newRep, ...prev.repayments],
-      loans: prev.loans.map((l) =>
-        l.id === selectedRepaymentLoan.id && newBalance <= 0
-          ? { ...l, status: "PAID" }
-          : l
-      ),
-    }));
+function Btn({ variant = "primary", size = "md", className = "", ...props }) {
+  const sz = size === "sm" ? "px-3 py-1.5 text-xs" : size === "lg" ? "px-6 py-3.5 text-base" : "px-5 py-2.5 text-sm";
+  return (
+    <button
+      type="button"
+      {...props}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0038a8] ${sz} ${BTN[variant]} ${className}`}
+    />
+  );
+}
 
-    setRepaymentPrincipal("");
-    setRepaymentInterest("");
-    notify(
-      `Repayment recorded: Capital ${money(pPaid)} + Interest ${money(iPaid)}`
-    );
-  };
+function Field({ label, as: Tag = "input", className = "", children, ...props }) {
+  return (
+    <label className="block">
+      <span className="block text-sm font-semibold text-slate-700 mb-1.5">{label}</span>
+      <Tag
+        {...props}
+        className={`w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0038a8] focus:ring-2 focus:ring-[#0038a8]/25 read-only:bg-slate-100 ${className}`}
+      >
+        {children}
+      </Tag>
+    </label>
+  );
+}
 
-  const handleRecordExpense = (e) => {
-    e.preventDefault();
-    const amt = Number(expenseAmount);
-    if (amt <= 0) {
-      notify("Enter a valid expense amount.", "error");
-      return;
-    }
-    const rec = {
-      id: Date.now(),
-      category: expenseCategory,
-      amount: amt,
-      date: expenseDate,
-      description: expenseDescription.trim(),
-      recordedBy: currentUser?.username || "admin",
-    };
-    setDb((prev) => ({
-      ...prev,
-      expenses: [rec, ...prev.expenses],
-    }));
-    setExpenseAmount("");
-    setExpenseDescription("");
-    notify(`Expense (${expenseCategory}) of ${money(amt)} recorded.`);
-  };
+function Card({ title, action, children, className = "" }) {
+  return (
+    <div className={`rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 ${className}`}>
+      {(title || action) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          {title && <h2 className="text-lg font-bold text-[#0038a8]">{title}</h2>}
+          {action}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
 
-  const handleDeleteExpense = (id) => {
-    setDb((prev) => ({
-      ...prev,
-      expenses: prev.expenses.filter((e) => e.id !== id),
-    }));
-    notify("Expense deleted.");
-  };
+function Note({ tone = "blue", children }) {
+  return (
+    <div className={`rounded-xl border border-slate-200 border-l-4 ${TONE[tone].border} bg-slate-50 p-4 text-sm leading-relaxed text-slate-800`}>
+      {children}
+    </div>
+  );
+}
 
-  const handleResetMemberPassword = (id) => {
-    const newPass = String(Math.floor(100000 + Math.random() * 900000));
-    setDb((prev) => ({
-      ...prev,
-      members: prev.members.map((m) =>
-        Number(m.id) === Number(id) ? { ...m, password: newPass } : m
-      ),
-    }));
-    notify(`New password generated: ${newPass}`);
-  };
+function Stat({ label, value, tone = "blue" }) {
+  return (
+    <div className={`rounded-xl border border-slate-200 border-l-4 ${TONE[tone].border} bg-white p-5`}>
+      <p className="text-sm font-medium text-slate-500">{label}</p>
+      <p className={`mt-2 text-xl font-bold ${TONE[tone].text}`}>{value}</p>
+    </div>
+  );
+}
 
-  // =====================================================
-  // PRINT, EXPORT & BACKUP HELPERS
-  // =====================================================
-  const printMemberStatement = (memberId) => {
-    const m = memberById(memberId);
-    if (!m) return;
-    const w = window.open("", "_blank", "width=750,height=650");
-    if (!w) return;
-    w.document.write(`
-      <html>
-        <head><title>DBA Statement - ${m.fullName}</title></head>
-        <body style="font-family: Arial, sans-serif; padding: 24px; color: #000000;">
-          <h2 style="color: #0038a8; margin-bottom: 4px;">DUFASHANYE BAREZI AGAHENEREZO (DBA)</h2>
-          <p style="margin-top: 0; color: #333333;">Official Member Financial Statement</p>
-          <hr/>
-          <p><strong>Reg No:</strong> ${m.registrationNumber} | <strong>Name:</strong> ${m.fullName} | <strong>Phone:</strong> ${m.phone}</p>
-          <p><strong>Umugabane:</strong> ${m.umugabane || 1} | <strong>Ubwizigame:</strong> ${m.ubwizigame || 0} | <strong>Total Shares:</strong> ${totalShares(m)}</p>
-          <table border="1" cellspacing="0" cellpadding="8" style="width:100%; border-collapse: collapse; margin-top: 16px;">
-            <tr style="background:#f4f6f8;"><th>Category</th><th>Amount</th></tr>
-            <tr><td>Total Normal Savings</td><td>${money(memberSavingsTotal(m.id))}</td></tr>
-            <tr><td>Total Ingoboka</td><td>${money(memberIngobokaTotal(m.id))}</td></tr>
-            <tr><td>Total Penalties</td><td>${money(memberPenaltiesTotal(m.id))}</td></tr>
-            <tr><td>Outstanding Loan Balance</td><td>${money(memberLoansTotal(m.id))}</td></tr>
-          </table>
-          <p style="margin-top: 24px; font-size: 12px; color: #333333;">Generated on ${new Date().toLocaleDateString()}</p>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
-  };
+function Mini({ label, children, tone }) {
+  return (
+    <div className="rounded-lg border border-slate-200 p-3">
+      <span className="block text-xs text-slate-500">{label}</span>
+      <strong className={`text-sm ${tone ? TONE[tone].text : "text-slate-900"}`}>{children}</strong>
+    </div>
+  );
+}
 
-  const printReceipt = (savingRec) => {
-    const m = memberById(savingRec.memberId);
-    const w = window.open("", "_blank", "width=550,height=500");
-    if (!w) return;
-    w.document.write(`
-      <html>
-        <head><title>DBA Payment Receipt</title></head>
-        <body style="font-family: Arial, sans-serif; padding: 20px; color: #000000;">
-          <h3 style="color:#0038a8;">DUFASHANYE BAREZI AGAHENEREZO</h3>
-          <p><strong>Contribution Receipt</strong></p>
-          <hr/>
-          <p><strong>Member:</strong> ${m?.fullName || ""} (${m?.registrationNumber || ""})</p>
-          <p><strong>Month:</strong> ${savingRec.month}</p>
-          <p><strong>Payment Date:</strong> ${savingRec.paymentDate}</p>
-          <p><strong>Normal Saving:</strong> ${money(savingRec.normalSaving)}</p>
-          <p><strong>Late Penalty:</strong> ${money(savingRec.penalty)}</p>
-          <p><strong>Total Received:</strong> <strong>${money(savingRec.totalReceived)}</strong></p>
-          <script>window.print();</script>
-        </body>
-      </html>
-    `);
-    w.document.close();
-  };
+function Badge({ tone = "blue", children }) {
+  return <span className={`inline-block rounded-md px-2.5 py-1 text-xs font-bold text-white ${TONE[tone].bg}`}>{children}</span>;
+}
 
-  const exportCsvDatabase = () => {
-    const rows = [
-      [
-        "Reg No",
-        "Full Name",
-        "Phone",
-        "Umugabane",
-        "Ubwizigame",
-        "Total Savings",
-        "Total Ingoboka",
-        "Penalties",
-        "Outstanding Loan",
-      ],
-      ...numberedMembers.map((m) => [
-        m.registrationNumber,
-        `"${m.fullName}"`,
-        m.phone,
-        m.umugabane || 1,
-        m.ubwizigame || 0,
-        memberSavingsTotal(m.id),
-        memberIngobokaTotal(m.id),
-        memberPenaltiesTotal(m.id),
-        memberLoansTotal(m.id),
-      ]),
-    ];
-    const csv = rows.map((r) => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `DBA_Financial_Report_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    notify("CSV spreadsheet exported.");
-  };
+function Empty({ children }) {
+  return <p className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">{children}</p>;
+}
 
-  const backupDatabase = () => {
-    const blob = new Blob([JSON.stringify(db, null, 2)], {
-      type: "application/json",
+function SearchBox({ value, onChange, placeholder }) {
+  return (
+    <div className="relative w-full sm:w-72">
+      <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full rounded-lg border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-[#0038a8] focus:outline-none focus:ring-2 focus:ring-[#0038a8]/25"
+      />
+    </div>
+  );
+}
+
+function Modal({ title, icon: Icon = Lock, onClose, children }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true">
+      <div className="my-8 w-full max-w-md rounded-2xl border-2 border-[#0038a8] bg-white p-6 sm:p-8">
+        <div className="mb-6 flex items-center justify-between border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-2.5 text-[#0038a8]">
+            <Icon className="h-5 w-5" />
+            <h2 className="text-lg font-bold">{title}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="cursor-pointer rounded-md p-1.5 hover:bg-slate-100">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function MemberSelect({ members, ...props }) {
+  return (
+    <Field as="select" {...props}>
+      <option value="">Select member</option>
+      {members.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.registrationNumber} - {m.fullName}
+        </option>
+      ))}
+    </Field>
+  );
+}
+
+const UbwizigameSelect = (props) => (
+  <Field as="select" label="Number of Ubwizigame (0 - 10)" {...props}>
+    {Array.from({ length: 11 }, (_, i) => (
+      <option key={i} value={i}>
+        {i}
+      </option>
+    ))}
+  </Field>
+);
+
+/* =====================================================================
+   LANDING PAGE (public)
+===================================================================== */
+function Section({ id, soft, children }) {
+  return (
+    <section id={id} className={`scroll-mt-20 py-20 sm:py-28 ${soft ? "border-y border-slate-200 bg-slate-50" : "bg-white"}`}>
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">{children}</div>
+    </section>
+  );
+}
+
+function Heading({ title, sub, light }) {
+  return (
+    <div className="mb-14 max-w-2xl">
+      <h2 className={`text-3xl font-bold leading-tight sm:text-4xl ${light ? "text-white" : "text-[#0038a8]"}`}>{title}</h2>
+      {sub && <p className={`mt-4 text-base leading-relaxed sm:text-lg ${light ? "text-white/85" : "text-slate-600"}`}>{sub}</p>}
+    </div>
+  );
+}
+
+function Landing({ t, openAuth }) {
+  const [principal, setPrincipal] = useState(300000);
+  const [tenure, setTenure] = useState(6);
+  const [ratePct, setRatePct] = useState(2);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [fxRwf, setFxRwf] = useState(138000);
+  const [openFaq, setOpenFaq] = useState(0);
+
+  const loan = useMemo(() => {
+    const p = Math.max(0, Number(principal) || 0);
+    const n = Math.min(60, Math.max(1, Math.floor(Number(tenure)) || 1));
+    const r = Math.max(0, Number(ratePct) || 0) / 100;
+    const part = p / n;
+    const schedule = Array.from({ length: n }, (_, i) => {
+      const interest = Math.round((p - part * i) * r);
+      return { month: i + 1, principal: Math.round(part), interest, total: Math.round(part) + interest };
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `DBA_Backup_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    notify("Database JSON backup downloaded.");
+    const totalInterest = sum(schedule, (s) => s.interest);
+    const totalPayable = Math.round(p) + totalInterest;
+    return { schedule, totalInterest, totalPayable, avg: Math.round(totalPayable / n) };
+  }, [principal, tenure, ratePct]);
+
+  const usd = (Math.max(0, Number(fxRwf) || 0) / RWF_PER_USD).toFixed(2);
+  const roleBars = ["border-t-[#0038a8]", "border-t-[#15803d]", "border-t-[#ff4500]", "border-t-[#0038a8]"];
+
+  return (
+    <main className="flex-1">
+      {/* HERO */}
+      <section className="bg-[#0038a8] text-white">
+        <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 py-20 sm:px-8 sm:py-28 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <h1 className="text-4xl font-bold leading-[1.1] sm:text-5xl lg:text-6xl">{t.heroTitle}</h1>
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-white/90">{t.heroSub}</p>
+            <div className="mt-10 flex flex-wrap gap-4">
+              <Btn variant="danger" size="lg" onClick={() => openAuth("register")}>
+                {t.cta1} <ArrowRight className="h-4 w-4" />
+              </Btn>
+              <a
+                href="#how"
+                className="inline-flex items-center rounded-lg border border-white/50 px-6 py-3.5 text-base font-semibold text-white hover:bg-white/10"
+              >
+                {t.cta2}
+              </a>
+            </div>
+          </div>
+          <div className="lg:col-span-5">
+            <div className="rounded-2xl border-2 border-[#15803d] bg-white p-6 text-slate-900 sm:p-8">
+              <h2 className="mb-5 text-lg font-bold text-[#0038a8]">{t.standards}</h2>
+              <dl className="divide-y divide-slate-200">
+                {t.std.map(([name, value, note], i) => (
+                  <div key={name} className="flex items-baseline justify-between gap-4 py-4">
+                    <div>
+                      <dt className="font-semibold">{name}</dt>
+                      <dd className="text-sm text-slate-500">{note}</dd>
+                    </div>
+                    <span className={`text-lg font-bold ${i === 3 ? "text-[#ff4500]" : i === 0 ? "text-[#15803d]" : "text-[#0038a8]"}`}>
+                      {value}
+                    </span>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* HOW IT WORKS */}
+      <Section id="how">
+        <Heading title={t.howTitle} sub={t.howSub} />
+        <ol className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          {t.steps.map(([title, desc], i) => (
+            <li key={title} className="rounded-2xl border border-slate-200 p-7">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#15803d] text-base font-bold text-white">{i + 1}</span>
+              <h3 className="mt-5 text-lg font-bold text-[#0038a8]">{title}</h3>
+              <p className="mt-3 leading-relaxed text-slate-600">{desc}</p>
+            </li>
+          ))}
+        </ol>
+      </Section>
+
+      {/* PERSONAL / ROLES */}
+      <Section id="personal" soft>
+        <Heading title={t.rolesTitle} sub={t.rolesSub} />
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {t.roles.map(([title, desc], i) => (
+            <div key={title} className={`flex flex-col justify-between rounded-2xl border border-slate-200 border-t-4 ${roleBars[i]} bg-white p-7`}>
+              <div>
+                <h3 className="text-lg font-bold text-[#0038a8]">{title}</h3>
+                <p className="mt-3 leading-relaxed text-slate-600">{desc}</p>
+              </div>
+              <button type="button" onClick={() => openAuth("login")} className="mt-8 cursor-pointer self-start text-sm font-bold text-[#ff4500] hover:underline">
+                {t.login}
+              </button>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      {/* BUSINESS / FEATURES */}
+      <Section id="business">
+        <div className="mb-14 flex flex-wrap items-end justify-between gap-6">
+          <div className="max-w-2xl">
+            <h2 className="text-3xl font-bold leading-tight text-[#0038a8] sm:text-4xl">{t.featTitle}</h2>
+            <p className="mt-4 text-lg leading-relaxed text-slate-600">{t.featSub}</p>
+          </div>
+          <Btn onClick={() => openAuth("login")}>{t.portal}</Btn>
+        </div>
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {t.feats.map(([title, desc]) => (
+            <div key={title} className="rounded-2xl border border-slate-200 bg-white p-7">
+              <h3 className="text-lg font-bold text-[#0038a8]">{title}</h3>
+              <p className="mt-3 leading-relaxed text-slate-600">{desc}</p>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      {/* SHARES + SAVINGS */}
+      <Section soft>
+        <div className="grid gap-8 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 border-l-4 border-l-[#0038a8] bg-white p-8 sm:p-10">
+            <div className="flex items-center gap-3 text-[#0038a8]">
+              <CreditCard className="h-6 w-6" />
+              <h2 className="text-2xl font-bold">{t.shareTitle}</h2>
+            </div>
+            <p className="mt-4 leading-relaxed text-slate-600">{t.shareDesc}</p>
+            <ul className="mt-6 space-y-3">
+              {t.shareList.map((x) => (
+                <li key={x} className="flex items-start gap-2.5 text-slate-800">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#15803d]" />
+                  {x}
+                </li>
+              ))}
+            </ul>
+            <Btn className="mt-8" onClick={() => openAuth("login")}>{t.login}</Btn>
+          </div>
+          <div className="rounded-2xl border border-slate-200 border-l-4 border-l-[#15803d] bg-white p-8 sm:p-10">
+            <div className="flex items-center gap-3 text-[#15803d]">
+              <Wallet className="h-6 w-6" />
+              <h2 className="text-2xl font-bold">{t.saveTitle}</h2>
+            </div>
+            <p className="mt-4 leading-relaxed text-slate-600">{t.saveDesc}</p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              {t.saveCards.map(([title, desc]) => (
+                <div key={title} className="rounded-xl border border-slate-200 p-4">
+                  <strong className="text-[#15803d]">{title}</strong>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{desc}</p>
+                </div>
+              ))}
+            </div>
+            <Btn variant="success" className="mt-8" onClick={() => openAuth("register")}>{t.open}</Btn>
+          </div>
+        </div>
+      </Section>
+
+      {/* LOAN CALCULATOR */}
+      <Section id="loan-calculator">
+        <Heading title={t.calcTitle} sub={t.calcSub} />
+        <Card>
+          <div className="mb-3 flex items-center gap-2.5 text-[#0038a8]">
+            <Calculator className="h-5 w-5" />
+            <span className="font-bold">Loan calculator</span>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-3">
+            <Field label="Loan amount (RWF)" type="number" min={0} value={principal} onChange={(e) => setPrincipal(e.target.value)} />
+            <Field label="Loan tenure (months)" type="number" min={1} max={60} value={tenure} onChange={(e) => setTenure(e.target.value)} />
+            <Field label="Rate (%) per month" type="number" min={0} step="0.5" value={ratePct} onChange={(e) => setRatePct(e.target.value)} />
+          </div>
+          <div className="mt-8 grid gap-5 sm:grid-cols-3">
+            <Stat tone="green" label="Average monthly payment" value={money(loan.avg)} />
+            <Stat tone="blue" label="Total amount to pay" value={money(loan.totalPayable)} />
+            <Stat tone="orange" label="Total interest" value={money(loan.totalInterest)} />
+          </div>
+          <p className="mt-4 text-sm text-slate-500">Interest is charged each month on the remaining balance, with equal capital instalments.</p>
+          <Btn className="mt-6" onClick={() => setShowSchedule((s) => !s)}>
+            {showSchedule ? "Hide loan schedule" : "Show loan schedule"}
+          </Btn>
+          {showSchedule && (
+            <div className="mt-6 divide-y divide-slate-200 rounded-xl border border-slate-200">
+              {loan.schedule.map((r) => (
+                <div key={r.month} className="flex flex-wrap justify-between gap-3 px-4 py-3 text-sm">
+                  <span className="font-bold">Month {r.month}</span>
+                  <span>Capital {money(r.principal)}</span>
+                  <span className="text-[#ff4500]">Interest {money(r.interest)}</span>
+                  <span className="font-bold text-[#15803d]">Total {money(r.total)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <div className="mt-8 grid gap-8 lg:grid-cols-2">
+          <Card>
+            <div className="mb-5 flex items-center gap-2.5 text-[#0038a8]">
+              <ArrowLeftRight className="h-5 w-5" />
+              <h2 className="text-lg font-bold">{t.fxTitle}</h2>
+            </div>
+            <p className="mb-4 text-sm text-slate-500">Indicative rate: 1 USD is about {RWF_PER_USD.toLocaleString()} RWF</p>
+            <Field label="Amount (RWF)" type="number" min={0} value={fxRwf} onChange={(e) => setFxRwf(e.target.value)} />
+            <div className="mt-5 rounded-xl border border-slate-200 p-4">
+              <span className="block text-sm text-slate-500">You get (USD)</span>
+              <strong className="text-2xl text-[#15803d]">${usd}</strong>
+            </div>
+          </Card>
+          <div className="flex flex-col justify-between rounded-2xl border-b-4 border-[#ff4500] bg-[#0038a8] p-8 text-white sm:p-10">
+            <div>
+              <h2 className="text-2xl font-bold">{t.eligTitle}</h2>
+              <p className="mt-4 leading-relaxed text-white/90">{t.eligDesc}</p>
+            </div>
+            <Btn variant="light" className="mt-8 self-start" onClick={() => openAuth("login")}>{t.login}</Btn>
+          </div>
+        </div>
+      </Section>
+
+      {/* ABOUT */}
+      <Section id="about" soft>
+        <div className="grid items-center gap-12 lg:grid-cols-2">
+          <div>
+            <h2 className="text-3xl font-bold leading-tight text-[#0038a8] sm:text-4xl">{t.aboutTitle}</h2>
+            <p className="mt-5 text-lg leading-relaxed text-slate-600">{t.aboutText}</p>
+          </div>
+          <ul className="space-y-4">
+            {t.aboutPoints.map((p) => (
+              <li key={p} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5 font-semibold text-slate-800">
+                <ShieldCheck className="h-6 w-6 shrink-0 text-[#15803d]" />
+                {p}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Section>
+
+      {/* FAQ */}
+      <Section id="faq">
+        <h2 className="mb-10 text-3xl font-bold text-[#0038a8] sm:text-4xl">{t.faqTitle}</h2>
+        <div className="max-w-3xl space-y-3">
+          {t.faqs.map(([q, a], i) => {
+            const isOpen = openFaq === i;
+            return (
+              <div key={q} className="rounded-xl border border-slate-200 bg-white">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenFaq(isOpen ? -1 : i)}
+                  className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left font-bold text-[#0038a8]"
+                >
+                  <span>{q}</span>
+                  {isOpen ? <ChevronUp className="h-5 w-5 shrink-0" /> : <ChevronDown className="h-5 w-5 shrink-0" />}
+                </button>
+                {isOpen && <p className="border-t border-slate-100 px-5 py-4 leading-relaxed text-slate-600">{a}</p>}
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+
+      {/* APP BANNER + CONTACT */}
+      <section id="contact" className="scroll-mt-20 bg-[#15803d] py-20 text-white sm:py-24">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+          <div className="grid gap-12 lg:grid-cols-2">
+            <div className="flex items-start gap-4">
+              <Smartphone className="mt-1 h-8 w-8 shrink-0" />
+              <div>
+                <h2 className="text-2xl font-bold sm:text-3xl">{t.appTitle}</h2>
+                <p className="mt-3 text-white/90">{t.appSub}</p>
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Btn variant="light" onClick={() => openAuth("login")}>{t.login}</Btn>
+                  <Btn variant="danger" onClick={() => openAuth("register")}>{t.open}</Btn>
+                </div>
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-7">
+              <h2 className="text-xl font-bold">{t.contactTitle}</h2>
+              <p className="mt-2 text-white/90">{t.contactSub}</p>
+              <ul className="mt-5 space-y-2 font-semibold">
+                <li className="flex items-center gap-2.5"><Phone className="h-4 w-4" /> 4455 / {SUPPORT_PHONE}</li>
+                <li className="flex items-center gap-2.5"><Mail className="h-4 w-4" /> {SUPPORT_EMAIL}</li>
+              </ul>
+              <p className="mt-3 text-sm text-white/80">{t.hours}</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/* =====================================================================
+   HEADER / FOOTER / AUTH
+===================================================================== */
+const NAV_ANCHORS = ["#personal", "#business", "#about", "#faq", "#contact"];
+
+function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, setMenuOpen }) {
+  return (
+    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <img src={LOGO_SVG} alt="DBA logo" className="h-10 w-10 shrink-0 rounded-lg" />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold text-[#0038a8] sm:text-base">{t.org}</div>
+            <div className="text-xs font-semibold text-[#15803d]">DBA</div>
+          </div>
+        </div>
+
+        {!user && (
+          <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
+            {t.nav.map((label, i) => (
+              <a key={label} href={NAV_ANCHORS[i]} className="rounded-lg px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#0038a8]">
+                {label}
+              </a>
+            ))}
+          </nav>
+        )}
+
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-slate-200 p-0.5 text-xs">
+            <Globe className="mx-1.5 h-3.5 w-3.5 text-slate-500" />
+            {[["en", "ENG"], ["rw", "KIN"]].map(([code, label]) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setLang(code)}
+                className={`cursor-pointer rounded-md px-2.5 py-1.5 font-bold ${lang === code ? "bg-[#0038a8] text-white" : "text-slate-600 hover:text-[#0038a8]"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {!user ? (
+            <>
+              <Btn variant="light" size="sm" className="hidden sm:inline-flex" onClick={() => openAuth("login")}>{t.login}</Btn>
+              <Btn variant="danger" size="sm" className="hidden sm:inline-flex" onClick={() => openAuth("register")}>{t.open}</Btn>
+            </>
+          ) : (
+            <>
+              <span className="hidden rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-[#0038a8] md:inline-block">
+                {user.role === "Administrator" ? `Admin: ${user.username}` : `${member?.registrationNumber || ""} ${member?.fullName || ""}`}
+              </span>
+              <Btn variant="danger" size="sm" onClick={onLogout}>
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">{t.logout}</span>
+              </Btn>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="Toggle menu"
+            className="cursor-pointer rounded-lg border border-slate-200 p-2 text-[#0038a8] lg:hidden"
+          >
+            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+      </div>
+
+      {!user && menuOpen && (
+        <div className="border-t border-slate-200 bg-white px-4 pb-5 pt-3 lg:hidden">
+          <nav className="flex flex-col">
+            {t.nav.map((label, i) => (
+              <a key={label} href={NAV_ANCHORS[i]} onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-3 font-semibold text-slate-700 hover:bg-slate-100">
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:hidden">
+            <Btn variant="light" onClick={() => { setMenuOpen(false); openAuth("login"); }}>{t.login}</Btn>
+            <Btn variant="danger" onClick={() => { setMenuOpen(false); openAuth("register"); }}>{t.open}</Btn>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
+
+function Footer({ t }) {
+  const cols = [
+    ["Savings", ["Umugabane (10,000 RWF/mo)", "Ubwizigame shares (up to 10)", "Ingoboka (2,000 RWF/mo)", "Statements and receipts"]],
+    ["Loans", ["12-month loan eligibility", "2% monthly interest", "Capital and interest repayments", "CSV and JSON exports"]],
+    ["Cooperative", ["20% penalty after the 10th", "Expense categories", "Member support desk"]],
+  ];
+  return (
+    <footer className="mt-auto border-t-4 border-[#15803d] bg-[#0038a8] text-white">
+      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 text-sm sm:grid-cols-2 sm:px-8 lg:grid-cols-4">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 font-bold">
+            <Building2 className="h-5 w-5 text-[#ff4500]" />
+            {t.motto}
+          </div>
+          <p className="text-white/80">{t.org}</p>
+        </div>
+        {cols.map(([title, items]) => (
+          <div key={title} className="space-y-2">
+            <h3 className="font-bold">{title}</h3>
+            {items.map((i) => (
+              <p key={i} className="text-white/80">{i}</p>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-white/15 bg-black/25 px-5 py-4 text-xs text-white/80">
+        <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2">
+          <span>Copyright {new Date().getFullYear()} {t.org}</span>
+          <span>{SUPPORT_EMAIL}</span>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+function AuthModal({ mode, setMode, onClose, onDone, notify }) {
+  const [role, setRole] = useState("Administrator");
+  const [loginId, setLoginId] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [signup, setSignup] = useState({ fullName: "", phone: "", email: "", nationalId: "", ubwizigame: 1, password: "" });
+  const [busy, setBusy] = useState(false);
+  const setS = (k) => (e) => setSignup((s) => ({ ...s, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r =
+        mode === "login"
+          ? await api("/auth/login", { method: "POST", body: { role, id: loginId, password: loginPassword } })
+          : await api("/auth/register", { method: "POST", body: signup });
+      await onDone(r, mode === "register" ? r.registrationNumber : null);
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const restoreDatabase = (e) => {
+  return (
+    <Modal title={mode === "login" ? "Sign in to DBA" : "Create your DBA account"} onClose={onClose}>
+      {mode === "login" ? (
+        <form onSubmit={submit} className="space-y-5">
+          <div className="grid grid-cols-2 gap-2">
+            {["Administrator", "Member"].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setRole(r)}
+                className={`cursor-pointer rounded-lg border px-3 py-2.5 text-sm font-semibold ${role === r ? "border-[#0038a8] bg-[#0038a8] text-white" : "border-slate-300 bg-white text-slate-800"}`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+          <Field
+            label={role === "Administrator" ? "Admin username" : "Member ID (e.g. DBA001) or phone"}
+            value={loginId}
+            onChange={(e) => setLoginId(e.target.value)}
+            autoComplete="username"
+            required
+          />
+          <Field label="Password" type="password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} autoComplete="current-password" required />
+          <Btn type="submit" variant="success" className="w-full" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</Btn>
+          <p className="text-center text-sm text-slate-600">
+            New here?{" "}
+            <button type="button" onClick={() => setMode("register")} className="cursor-pointer font-bold text-[#ff4500] hover:underline">
+              Create an account
+            </button>
+          </p>
+        </form>
+      ) : (
+        <form onSubmit={submit} className="space-y-5">
+          <Field label="Full names" value={signup.fullName} onChange={setS("fullName")} required />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Phone number" value={signup.phone} onChange={setS("phone")} placeholder="078..." required />
+            <Field label="Email (optional)" type="email" value={signup.email} onChange={setS("email")} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="National ID (optional)" value={signup.nationalId} onChange={setS("nationalId")} />
+            <UbwizigameSelect value={signup.ubwizigame} onChange={setS("ubwizigame")} />
+          </div>
+          <Field label="Password (min 6 characters)" type="password" value={signup.password} onChange={setS("password")} autoComplete="new-password" minLength={6} required />
+          <Btn type="submit" variant="danger" className="w-full" disabled={busy}>{busy ? "Creating account..." : "Open member account"}</Btn>
+          <p className="text-center text-sm text-slate-600">
+            Already a member?{" "}
+            <button type="button" onClick={() => setMode("login")} className="cursor-pointer font-bold text-[#0038a8] hover:underline">
+              Sign in
+            </button>
+          </p>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+/* =====================================================================
+   ADMIN PAGES
+===================================================================== */
+function AdminDashboard({ calc, data, setPage }) {
+  const s = calc.stats;
+  const pending = data.loans.filter((l) => l.status === "PENDING").length;
+  const cards = [
+    ["Total members", s.totalMembers, "blue"],
+    ["Normal savings", money(s.totalSav), "green"],
+    ["Ingoboka fund", money(s.totalIng), "blue"],
+    ["Penalties", money(s.totalPen), "orange"],
+    ["Active loans principal", money(s.activePrincipal), "blue"],
+    ["Loan interest collected", money(s.totalInt), "green"],
+    ["Total expenses", money(s.totalExp), "orange"],
+    ["Available cash", money(s.availableCash), "green"],
+  ];
+  const bars = [
+    ["Normal savings (Umugabane + Ubwizigame)", s.totalSav, "bg-[#15803d]"],
+    ["Ingoboka solidarity fund", s.totalIng, "bg-[#0038a8]"],
+    ["Active loans principal", s.activePrincipal, "bg-[#0038a8]"],
+    ["Penalties and interest collected", s.totalPen + s.totalInt, "bg-[#ff4500]"],
+    ["Operational expenses", s.totalExp, "bg-[#ff4500]"],
+  ];
+  const max = Math.max(...bars.map((b) => b[1]), 1);
+  const actions = [
+    ["members", "Register a new member"],
+    ["savings", "Record monthly savings"],
+    ["ingoboka", "Record Ingoboka"],
+    ["loans", `Review loan applications (${pending} pending)`],
+    ["repayments", "Record a loan repayment"],
+  ];
+  return (
+    <div className="space-y-8">
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map(([l, v, tone]) => <Stat key={l} label={l} value={v} tone={tone} />)}
+      </div>
+      <div className="grid gap-8 xl:grid-cols-12">
+        <Card title="Cooperative fund overview" className="xl:col-span-8">
+          <div className="space-y-5">
+            {bars.map(([label, val, color]) => (
+              <div key={label}>
+                <div className="mb-1.5 flex flex-wrap justify-between gap-2 text-sm">
+                  <span className="font-semibold">{label}</span>
+                  <span className="font-bold">{money(val)}</span>
+                </div>
+                <div className="h-3 overflow-hidden rounded-full bg-slate-100">
+                  <div style={{ width: `${Math.min(100, Math.round((val / max) * 100))}%` }} className={`h-full ${color}`} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card title="Quick actions" className="xl:col-span-4">
+          <div className="space-y-3">
+            {actions.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setPage(id)} className="w-full cursor-pointer rounded-lg border border-slate-200 px-4 py-3 text-left text-sm font-semibold text-[#0038a8] hover:border-[#0038a8]">
+                {label}
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function AdminMembers({ calc, data, run, notify, showSecret }) {
+  const blank = { fullName: "", phone: "", email: "", ubwizigame: 0, password: "" };
+  const [form, setForm] = useState(blank);
+  const [editId, setEditId] = useState("");
+  const [edit, setEdit] = useState({ fullName: "", phone: "", email: "", ubwizigame: 0 });
+  const [q, setQ] = useState("");
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const setE = (k) => (e) => setEdit((f) => ({ ...f, [k]: e.target.value }));
+
+  const pickEdit = (id) => {
+    setEditId(id);
+    const m = calc.memberById(id);
+    if (m) setEdit({ fullName: m.fullName, phone: m.phone, email: m.email || "", ubwizigame: m.ubwizigame || 0 });
+  };
+
+  const register = async (e) => {
+    e.preventDefault();
+    const r = await run(() => api("/members", { method: "POST", body: { ...form, ubwizigame: Number(form.ubwizigame) } }));
+    if (!r) return;
+    setForm(blank);
+    notify(`Member registered (${r.member.registrationNumber}).`);
+    if (r.generatedPassword)
+      showSecret({
+        title: "Member created",
+        text: `Give these login details to ${r.member.fullName}:`,
+        lines: [`Member ID: ${r.member.registrationNumber}`, `Password: ${r.generatedPassword}`],
+      });
+  };
+
+  const update = async (e) => {
+    e.preventDefault();
+    if (!editId) return notify("Select a member to edit.", "error");
+    const r = await run(() => api(`/members/${editId}`, { method: "PUT", body: { ...edit, ubwizigame: Number(edit.ubwizigame) } }));
+    if (r) notify("Member details updated.");
+  };
+
+  const remove = async (m) => {
+    if (!window.confirm(`Delete ${m.fullName} and all their records?`)) return;
+    const r = await run(() => api(`/members/${m.id}`, { method: "DELETE" }));
+    if (r) notify("Member deleted.");
+  };
+
+  const list = data.members.filter((m) => {
+    const s = q.toLowerCase();
+    return m.registrationNumber.toLowerCase().includes(s) || m.fullName.toLowerCase().includes(s) || m.phone.toLowerCase().includes(s);
+  });
+
+  return (
+    <div className="space-y-8">
+      <Card title="Register a new member">
+        <form onSubmit={register} className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-4">
+            <Field label="Full names" value={form.fullName} onChange={set("fullName")} placeholder="e.g. Habimana Jean" required />
+            <Field label="Phone number" value={form.phone} onChange={set("phone")} placeholder="e.g. 0788000000" required />
+            <Field label="Email (optional)" type="email" value={form.email} onChange={set("email")} />
+          </div>
+          <div className="space-y-4">
+            <UbwizigameSelect value={form.ubwizigame} onChange={set("ubwizigame")} />
+            <Field label="Password (leave empty to generate one)" value={form.password} onChange={set("password")} />
+            <Note tone="green">
+              Monthly total including Ingoboka:{" "}
+              <strong>{money(UMUGABANE_VALUE + Number(form.ubwizigame) * UBWIZIGAME_VALUE + INGOBOKA_VALUE)}</strong>
+            </Note>
+          </div>
+          <div className="md:col-span-2"><Btn type="submit">Register member</Btn></div>
+        </form>
+      </Card>
+
+      <Card title="Edit member details and Ubwizigame">
+        <form onSubmit={update} className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-4">
+            <MemberSelect label="Select member" members={data.members} value={editId} onChange={(e) => pickEdit(e.target.value)} />
+            <Field label="Full names" value={edit.fullName} onChange={setE("fullName")} />
+            <Field label="Phone number" value={edit.phone} onChange={setE("phone")} />
+          </div>
+          <div className="space-y-4">
+            <Field label="Email address" type="email" value={edit.email} onChange={setE("email")} />
+            <UbwizigameSelect value={edit.ubwizigame} onChange={setE("ubwizigame")} />
+            <Note tone="green">
+              Monthly total including Ingoboka:{" "}
+              <strong>{money(UMUGABANE_VALUE + Number(edit.ubwizigame) * UBWIZIGAME_VALUE + INGOBOKA_VALUE)}</strong>
+            </Note>
+          </div>
+          <div className="md:col-span-2"><Btn type="submit" variant="success">Update member</Btn></div>
+        </form>
+      </Card>
+
+      <Card title={`Registered members (${data.members.length})`} action={<SearchBox value={q} onChange={setQ} placeholder="Search ID, name or phone..." />}>
+        {list.length === 0 ? <Empty>No members found.</Empty> : (
+          <div className="grid gap-5 md:grid-cols-2">
+            {list.map((m) => (
+              <div key={m.id} className="space-y-4 rounded-xl border border-slate-200 border-l-4 border-l-[#0038a8] p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <Badge>{m.registrationNumber}</Badge>
+                    <h3 className="mt-2 text-base font-bold">{m.fullName}</h3>
+                    <span className="text-sm text-slate-500">{m.phone}</span>
+                  </div>
+                  <div className="text-right text-sm">
+                    <span className="block text-slate-500">Total shares</span>
+                    <strong className="text-[#0038a8]">{calc.totalShares(m)} (U:{m.umugabane || 1} + W:{m.ubwizigame || 0})</strong>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <Mini label="Monthly saving">{money(calc.monthlySaving(m))}</Mini>
+                  <Mini label="12-month loan limit">{money(calc.twelveMonthSaving(m))}</Mini>
+                  <Mini label="Total saving" tone="green">{money(calc.savingsTotal(m.id))}</Mini>
+                  <Mini label="Outstanding loan" tone="orange">{money(calc.memberLoansTotal(m.id))}</Mini>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Btn size="sm" onClick={() => pickEdit(m.id)}>Edit</Btn>
+                  <Btn size="sm" variant="success" onClick={() => printStatement(calc, m.id)}>Statement</Btn>
+                  <Btn size="sm" variant="danger" onClick={() => remove(m)}>Delete</Btn>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function AdminSavings({ calc, data, run, notify }) {
+  const [form, setForm] = useState({ memberId: "", month: thisMonth(), date: today() });
+  const [q, setQ] = useState("");
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const m = calc.memberById(form.memberId);
+  const normal = m ? calc.monthlySaving(m) : 0;
+  const late = Number((form.date || "").split("-")[2] || 1) > 10;
+  const penalty = late ? Math.round(normal * 0.2) : 0;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!m) return notify("Select a valid member.", "error");
+    const r = await run(() => api("/savings", { method: "POST", body: { memberId: m.id, month: form.month, paymentDate: form.date } }));
+    if (r) notify(`Savings recorded for ${m.fullName}: ${money(r.saving.totalReceived)}${r.saving.penalty > 0 ? ` (includes ${money(r.saving.penalty)} late penalty)` : ""}`);
+  };
+
+  const list = data.savings.filter((s) => {
+    const mm = calc.memberById(s.memberId);
+    if (!mm) return false;
+    const x = q.toLowerCase();
+    return mm.fullName.toLowerCase().includes(x) || s.month.includes(x) || mm.registrationNumber.toLowerCase().includes(x);
+  });
+
+  return (
+    <div className="space-y-8">
+      <Card title="Monthly savings contribution">
+        <form onSubmit={submit} className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-4">
+            <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={set("memberId")} />
+            <Field label="Payment month" type="month" value={form.month} onChange={set("month")} required />
+            <Field label="Payment date" type="date" value={form.date} onChange={set("date")} required />
+          </div>
+          <div className="space-y-4">
+            <Note>Umugabane and Ubwizigame are recorded as normal savings. <strong>Ingoboka is recorded separately</strong> under the Ingoboka menu.</Note>
+            <Note tone="orange">Payments after the 10th receive a <strong>20% penalty</strong>. It is recorded separately and does not increase loan eligibility.</Note>
+            {m && (
+              <div className="grid grid-cols-3 gap-3">
+                <Mini label="Normal saving">{money(normal)}</Mini>
+                <Mini label="Penalty" tone={late ? "orange" : undefined}>{money(penalty)}</Mini>
+                <Mini label="Total" tone="green">{money(normal + penalty)}</Mini>
+              </div>
+            )}
+          </div>
+          <div className="md:col-span-2"><Btn type="submit" variant="success">Record savings</Btn></div>
+        </form>
+      </Card>
+
+      <Card title="Contribution history" action={<SearchBox value={q} onChange={setQ} placeholder="Search member or month..." />}>
+        {list.length === 0 ? <Empty>No savings recorded yet.</Empty> : (
+          <div className="grid gap-5 md:grid-cols-2">
+            {list.map((s) => {
+              const mm = calc.memberById(s.memberId);
+              const isLate = Number(s.penalty) > 0;
+              return (
+                <div key={s.id} className="space-y-4 rounded-xl border border-slate-200 p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold">{mm?.fullName}</h3>
+                      <span className="text-sm text-slate-500">Month {s.month} - paid {s.paymentDate}</span>
+                    </div>
+                    <Badge tone={isLate ? "orange" : "green"}>{isLate ? "Late" : "On time"}</Badge>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <Mini label="Normal saving">{money(s.normalSaving)}</Mini>
+                    <Mini label="Penalty" tone="orange">{money(s.penalty)}</Mini>
+                    <Mini label="Total" tone="green">{money(s.totalReceived)}</Mini>
+                  </div>
+                  <Btn size="sm" onClick={() => printReceipt(calc, s)}><Printer className="h-3.5 w-3.5" /> Print receipt</Btn>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function AdminIngoboka({ calc, data, run, notify }) {
+  const [form, setForm] = useState({ memberId: "", month: thisMonth(), date: today(), amount: INGOBOKA_VALUE });
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const m = calc.memberById(form.memberId);
+    if (!m) return notify("Select a member first.", "error");
+    if (Number(form.amount) < INGOBOKA_VALUE) return notify("Ingoboka amount cannot be less than 2,000 RWF.", "error");
+    const r = await run(() => api("/ingoboka", { method: "POST", body: { memberId: m.id, month: form.month, paymentDate: form.date, amount: Number(form.amount) } }));
+    if (r) notify(`Ingoboka of ${money(form.amount)} recorded for ${m.fullName}.`);
+  };
+
+  return (
+    <div className="space-y-8">
+      <Card title="Ingoboka contribution">
+        <div className="mb-6"><Note><strong>Ingoboka is 2,000 RWF per member per month.</strong> It is a separate fund from Umugabane, Ubwizigame and penalties.</Note></div>
+        <form onSubmit={submit} className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-4">
+            <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={set("memberId")} />
+            <Field label="Month" type="month" value={form.month} onChange={set("month")} required />
+            <Field label="Payment date" type="date" value={form.date} onChange={set("date")} required />
+          </div>
+          <div className="space-y-4">
+            <Field label="Ingoboka amount (RWF)" type="number" min={2000} value={form.amount} onChange={set("amount")} required />
+            <Note tone="green">Standard contribution: <strong>2,000 RWF</strong>. Lower amounts are blocked.</Note>
+          </div>
+          <div className="md:col-span-2"><Btn type="submit" variant="success">Record Ingoboka</Btn></div>
+        </form>
+      </Card>
+
+      <Card title="Ingoboka history">
+        {data.ingoboka.length === 0 ? <Empty>No Ingoboka recorded yet.</Empty> : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {data.ingoboka.map((i) => {
+              const m = calc.memberById(i.memberId);
+              return (
+                <div key={i.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                  <div>
+                    <div className="font-bold">{m?.fullName || "Unknown"}</div>
+                    <div className="text-sm text-slate-500">{i.month} - {i.paymentDate}</div>
+                  </div>
+                  <strong className="text-[#15803d]">{money(i.amount)}</strong>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+const loanTone = (s) => (s === "APPROVED" || s === "PAID" ? "green" : s === "PENDING" ? "blue" : "orange");
+
+function AdminLoans({ calc, data, run, notify }) {
+  const [form, setForm] = useState({ memberId: "", amount: "", months: 6, purpose: "" });
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const m = calc.memberById(form.memberId);
+  const limit = m ? calc.twelveMonthSaving(m) : 0;
+  const existing = m ? calc.memberPrincipalBalance(m.id) : 0;
+  const available = m ? calc.availableLoan(m) : 0;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!m) return notify("Select a member.", "error");
+    const amt = Number(form.amount);
+    if (!(amt > 0)) return notify("Enter a valid loan amount.", "error");
+    if (amt > available) return notify(`Requested amount exceeds the available limit (${money(available)}).`, "error");
+    const r = await run(() => api("/loans", { method: "POST", body: { memberId: m.id, principal: amt, months: Number(form.months) || 1, purpose: form.purpose } }));
+    if (r) {
+      setForm((f) => ({ ...f, amount: "", purpose: "" }));
+      notify("Loan application submitted for approval.");
+    }
+  };
+
+  const decide = async (loan, action) => {
+    const r = await run(() => api(`/loans/${loan.id}/${action}`, { method: "POST" }));
+    if (r) notify(action === "approve" ? "Loan approved." : "Loan rejected.", action === "approve" ? "success" : "error");
+  };
+
+  return (
+    <div className="space-y-8">
+      <Card title="Loan application">
+        <form onSubmit={submit} className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-4">
+            <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={set("memberId")} />
+            <Field label="Loan amount (RWF)" type="number" min={1} value={form.amount} onChange={set("amount")} required />
+            <Field label="Loan period (months)" type="number" min={1} value={form.months} onChange={set("months")} required />
+            <Field label="Loan purpose" as="textarea" rows={2} value={form.purpose} onChange={set("purpose")} />
+          </div>
+          <div className="space-y-4">
+            <div className="space-y-2 rounded-xl border border-slate-200 border-l-4 border-l-[#0038a8] bg-slate-50 p-4 text-sm">
+              <div>12-month saving limit: <strong>{money(limit)}</strong></div>
+              <div>Existing outstanding loan: <strong>{money(existing)}</strong></div>
+              <div>Available loan capacity: <strong className="text-[#15803d]">{money(available)}</strong></div>
+              <div>First-month interest (2%): <strong>{money((Number(form.amount) || 0) * LOAN_RATE)}</strong></div>
+            </div>
+            <Note tone="orange">The loan limit is based on 12 months of Umugabane + Ubwizigame. <strong>Ingoboka and penalties are not added to the limit.</strong></Note>
+          </div>
+          <div className="md:col-span-2"><Btn type="submit" variant="danger">Submit loan application</Btn></div>
+        </form>
+      </Card>
+
+      <Card title="Loan applications">
+        {data.loans.length === 0 ? <Empty>No loans yet.</Empty> : (
+          <div className="grid gap-5 md:grid-cols-2">
+            {data.loans.map((loan) => {
+              const mm = calc.memberById(loan.memberId);
+              return (
+                <div key={loan.id} className="space-y-4 rounded-xl border border-slate-200 p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold">{mm?.fullName || "Unknown"}</h3>
+                      <p className="text-sm text-slate-500">{loan.purpose || "Member loan"}</p>
+                      {loan.bankName && <p className="text-sm text-slate-500">Bank: {loan.bankName} ({loan.bankAccount})</p>}
+                    </div>
+                    <Badge tone={loanTone(loan.status)}>{loan.status}</Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Mini label="Principal">{money(loan.principal)}</Mini>
+                    <Mini label="Interest due" tone="orange">{money(calc.interestDue(loan))}</Mini>
+                  </div>
+                  {loan.status === "PENDING" && (
+                    <div className="flex gap-2">
+                      <Btn size="sm" variant="success" onClick={() => decide(loan, "approve")}>Approve</Btn>
+                      <Btn size="sm" variant="danger" onClick={() => decide(loan, "reject")}>Reject</Btn>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function AdminRepayments({ calc, data, run, notify }) {
+  const [form, setForm] = useState({ loanId: "", principal: "", interest: "", date: today() });
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const active = data.loans.filter((l) => l.status === "APPROVED" && (calc.principalBalance(l) > 0 || calc.interestDue(l) > 0));
+  const loan = data.loans.find((l) => Number(l.id) === Number(form.loanId));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!loan) return notify("Select an active loan.", "error");
+    const p = Number(form.principal) || 0;
+    const i = Number(form.interest) || 0;
+    if (p <= 0 && i <= 0) return notify("Enter a capital or interest amount.", "error");
+    const r = await run(() => api("/repayments", { method: "POST", body: { loanId: loan.id, principalPaid: p, interestPaid: i, date: form.date } }));
+    if (r) {
+      setForm((f) => ({ ...f, principal: "", interest: "" }));
+      notify(`Repayment recorded: capital ${money(p)} + interest ${money(i)}`);
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <Card title="Loan repayment: capital and interest separately">
+        <form onSubmit={submit} className="space-y-5">
+          <Field as="select" label="Active loan" value={form.loanId} onChange={set("loanId")}>
+            <option value="">Select loan</option>
+            {active.map((l) => {
+              const m = calc.memberById(l.memberId);
+              return (
+                <option key={l.id} value={l.id}>
+                  {m?.registrationNumber} ({m?.fullName}) - capital {money(calc.principalBalance(l))}, interest due {money(calc.interestDue(l))}
+                </option>
+              );
+            })}
+          </Field>
+          {loan && (
+            <div className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200 border-l-4 border-l-[#0038a8] bg-slate-50 p-4 text-sm sm:grid-cols-4">
+              <div><span className="block text-slate-500">Outstanding capital</span><strong>{money(calc.principalBalance(loan))}</strong></div>
+              <div><span className="block text-slate-500">Accrued interest due</span><strong className="text-[#ff4500]">{money(calc.interestDue(loan))}</strong></div>
+              <div><span className="block text-slate-500">Monthly interest (2%)</span><strong>{money(calc.monthlyInterest(loan))}</strong></div>
+              <div><span className="block text-slate-500">Total balance</span><strong className="text-[#0038a8]">{money(calc.principalBalance(loan) + calc.interestDue(loan))}</strong></div>
+            </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Capital instalment (RWF)" type="number" min={0} value={form.principal} onChange={set("principal")} />
+            <Field label="Interest instalment (RWF)" type="number" min={0} value={form.interest} onChange={set("interest")} />
+            <Field label="Payment date" type="date" value={form.date} onChange={set("date")} required />
+          </div>
+          <Btn type="submit" variant="success">Record repayment</Btn>
+        </form>
+      </Card>
+
+      <Card title="Repayment transactions">
+        {data.repayments.length === 0 ? <Empty>No repayments yet.</Empty> : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {[...data.repayments].sort((a, b) => dbaDate(b.date) - dbaDate(a.date)).map((r) => {
+              const l = data.loans.find((x) => Number(x.id) === Number(r.loanId));
+              const m = l && calc.memberById(l.memberId);
+              return (
+                <div key={r.id} className="space-y-2 rounded-xl border border-slate-200 p-4">
+                  <div className="flex justify-between gap-2">
+                    <strong>{m?.fullName || "Unknown"}</strong>
+                    <span className="text-sm text-slate-500">{dbaDate(r.date).toLocaleDateString()}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    <span>Capital: {money(r.principalPaid)}</span>
+                    <span className="text-[#ff4500]">Interest: {money(r.interestPaid)}</span>
+                    <strong className="text-[#15803d]">Total: {money(r.principalPaid + r.interestPaid)}</strong>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function AdminExpenses({ calc, data, run, notify }) {
+  const [form, setForm] = useState({ category: EXPENSE_CATEGORIES[0], amount: "", date: today(), description: "" });
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const amt = Number(form.amount);
+    if (!(amt > 0)) return notify("Enter a valid expense amount.", "error");
+    const r = await run(() => api("/expenses", { method: "POST", body: { ...form, amount: amt } }));
+    if (r) {
+      setForm((f) => ({ ...f, amount: "", description: "" }));
+      notify(`Expense (${form.category}) of ${money(amt)} recorded.`);
+    }
+  };
+  const remove = async (id) => {
+    if (!window.confirm("Delete this expense?")) return;
+    const r = await run(() => api(`/expenses/${id}`, { method: "DELETE" }));
+    if (r) notify("Expense deleted.");
+  };
+
+  return (
+    <div className="space-y-8">
+      <Card title="Expenses management">
+        <div className="mb-6"><Note>Categories: <strong>Guhemba, Gutwerera, Gutabara, Bank charges.</strong> Expenses reduce available cash without reducing members' recorded savings.</Note></div>
+        <form onSubmit={submit} className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-4">
+            <Field as="select" label="Expense category" value={form.category} onChange={set("category")}>
+              {EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+            </Field>
+            <Field label="Amount (RWF)" type="number" min={1} value={form.amount} onChange={set("amount")} required />
+            <Field label="Date" type="date" value={form.date} onChange={set("date")} required />
+          </div>
+          <Field label="Description / reason" as="textarea" rows={6} value={form.description} onChange={set("description")} placeholder="Explain the expense..." />
+          <div className="md:col-span-2"><Btn type="submit" variant="danger">Record expense</Btn></div>
+        </form>
+      </Card>
+
+      <div className="grid gap-8 xl:grid-cols-12">
+        <Card title="Expense history" className="xl:col-span-8">
+          {data.expenses.length === 0 ? <Empty>No expenses recorded.</Empty> : (
+            <div className="space-y-3">
+              {data.expenses.map((e) => (
+                <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                  <div>
+                    <div className="font-bold">{e.category} - <span className="text-[#ff4500]">{money(e.amount)}</span></div>
+                    <div className="text-sm text-slate-500">{e.date} - {e.description || "-"}</div>
+                  </div>
+                  <Btn size="sm" variant="danger" onClick={() => remove(e.id)}>Delete</Btn>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+        <Card title="Expense summary" className="xl:col-span-4">
+          {EXPENSE_CATEGORIES.map((cat) => (
+            <div key={cat} className="flex justify-between border-b border-slate-100 py-2.5 text-sm">
+              <span className="text-slate-600">{cat}</span>
+              <strong>{money(sum(data.expenses.filter((e) => e.category === cat), (e) => e.amount))}</strong>
+            </div>
+          ))}
+          <div className="flex justify-between pt-4 font-bold text-[#ff4500]">
+            <span>Total expenses</span>
+            <span>{money(calc.stats.totalExp)}</span>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function AdminReports({ calc, data }) {
+  const [type, setType] = useState("monthly");
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [gen, setGen] = useState(null);
+  const inY = (v) => String(v || "").startsWith(gen?.year || "");
+
+  const view = () => {
+    if (!gen) return null;
+    if (gen.type === "monthly")
+      return (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 12 }, (_, i) => {
+            const key = `${gen.year}-${String(i + 1).padStart(2, "0")}`;
+            return (
+              <div key={key} className="space-y-1 rounded-xl border border-slate-200 p-4 text-sm">
+                <div className="font-bold text-[#0038a8]">{key}</div>
+                <div className="text-[#15803d]">Savings: {money(sum(data.savings.filter((s) => s.month === key), (s) => s.normalSaving))}</div>
+                <div>Ingoboka: {money(sum(data.ingoboka.filter((x) => x.month === key), (x) => x.amount))}</div>
+                <div className="text-[#ff4500]">Penalties: {money(sum(data.savings.filter((s) => s.month === key), (s) => s.penalty))}</div>
+                <div className="text-[#ff4500]">Expenses: {money(sum(data.expenses.filter((e) => e.date.startsWith(key)), (e) => e.amount))}</div>
+              </div>
+            );
+          })}
+        </div>
+      );
+    if (gen.type === "annual") {
+      const rows = [
+        ["Total savings", sum(data.savings.filter((s) => inY(s.month)), (s) => s.normalSaving), "green"],
+        ["Total Ingoboka", sum(data.ingoboka.filter((i) => inY(i.month)), (i) => i.amount), "blue"],
+        ["Total penalties", sum(data.savings.filter((s) => inY(s.month)), (s) => s.penalty), "orange"],
+        ["Loans approved", sum(data.loans.filter((l) => inY(l.approvedDate)), (l) => l.principal), "blue"],
+        ["Interest collected", sum(data.repayments.filter((r) => inY(r.date)), (r) => r.interestPaid), "green"],
+        ["Total expenses", sum(data.expenses.filter((e) => inY(e.date)), (e) => e.amount), "orange"],
+      ];
+      return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{rows.map(([l, v, tone]) => <Stat key={l} label={l} value={money(v)} tone={tone} />)}</div>;
+    }
+    if (gen.type === "loans")
+      return data.loans.length === 0 ? <Empty>No loans.</Empty> : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {data.loans.map((l) => (
+            <div key={l.id} className="space-y-1 rounded-xl border border-slate-200 p-4 text-sm">
+              <div className="flex items-center justify-between gap-2"><strong className="text-[#0038a8]">{calc.memberById(l.memberId)?.fullName}</strong><Badge tone={loanTone(l.status)}>{l.status}</Badge></div>
+              <div>Principal: {money(l.principal)}</div>
+              <div>Balance: {money(calc.principalBalance(l))}</div>
+              <div className="text-[#ff4500]">Interest due: {money(calc.interestDue(l))}</div>
+            </div>
+          ))}
+        </div>
+      );
+    if (gen.type === "penalties") {
+      const list = data.savings.filter((s) => s.penalty > 0 && inY(s.month));
+      return list.length === 0 ? <Empty>No penalties in {gen.year}.</Empty> : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {list.map((s) => (
+            <div key={s.id} className="rounded-xl border border-slate-200 p-4 text-sm">
+              <strong className="text-[#0038a8]">{calc.memberById(s.memberId)?.fullName}</strong>
+              <div>Month {s.month}, paid {s.paymentDate}</div>
+              <div className="font-bold text-[#ff4500]">Penalty: {money(s.penalty)}</div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    if (gen.type === "expenses") {
+      const list = data.expenses.filter((e) => inY(e.date));
+      return list.length === 0 ? <Empty>No expenses in {gen.year}.</Empty> : (
+        <div className="space-y-3">
+          {list.map((e) => (
+            <div key={e.id} className="flex justify-between gap-3 rounded-xl border border-slate-200 p-4 text-sm">
+              <span><strong>{e.category}</strong> - {e.date} - {e.description || "-"}</span>
+              <strong className="text-[#ff4500]">{money(e.amount)}</strong>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    // members + ingoboka
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {data.members.map((m) => (
+          <div key={m.id} className="space-y-1 rounded-xl border border-slate-200 p-4 text-sm">
+            <div className="font-bold text-[#0038a8]">{m.fullName} ({m.registrationNumber})</div>
+            <div className="text-[#15803d]">Savings: {money(calc.savingsTotal(m.id))}</div>
+            <div>Ingoboka: {money(calc.ingobokaTotal(m.id))}</div>
+            {gen.type === "members" && <div className="text-[#ff4500]">Penalties: {money(calc.penaltiesTotal(m.id))}</div>}
+            {gen.type === "members" && <div className="font-bold text-[#ff4500]">Loan due: {money(calc.memberLoansTotal(m.id))}</div>}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-8">
+      <Card title="Financial reports">
+        <div className="grid items-end gap-4 sm:grid-cols-3">
+          <Field as="select" label="Report type" value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="monthly">Monthly report</option>
+            <option value="annual">Annual financial report</option>
+            <option value="members">Member report</option>
+            <option value="loans">Loan report</option>
+            <option value="penalties">Penalty report</option>
+            <option value="ingoboka">Ingoboka report</option>
+            <option value="expenses">Expense report</option>
+          </Field>
+          <Field label="Year" type="number" value={year} onChange={(e) => setYear(e.target.value)} />
+          <div className="flex flex-wrap gap-2">
+            <Btn onClick={() => setGen({ type, year: String(year) })}>Generate report</Btn>
+            <Btn variant="success" onClick={() => exportCsv(calc, data.members)}>Export CSV</Btn>
+          </div>
+        </div>
+      </Card>
+      {gen && <Card>{view()}</Card>}
+    </div>
+  );
+}
+
+function AdminDatabase({ calc, data, run, notify }) {
+  const backup = async () => {
+    try {
+      const r = await api("/admin/backup");
+      downloadFile(JSON.stringify(r, null, 2), "application/json", `DBA_Backup_${today()}.json`);
+      notify("Database backup downloaded.");
+    } catch (e) {
+      notify(e.message, "error");
+    }
+  };
+  const restore = (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    if (!window.confirm("Restoring replaces ALL current members and records. Continue?")) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
+      let parsed;
       try {
-        const parsed = JSON.parse(ev.target.result);
-        if (parsed.members && parsed.savings) {
-          setDb(parsed);
-          notify("Database restored successfully.");
-        } else {
-          notify("Invalid backup file format.", "error");
-        }
+        parsed = JSON.parse(ev.target.result);
       } catch {
-        notify("Error reading JSON backup.", "error");
+        return notify("That file is not valid JSON.", "error");
       }
+      const r = await run(() => api("/admin/restore", { method: "POST", body: parsed }));
+      if (r) notify("Database restored successfully.");
     };
     reader.readAsText(file);
   };
-
-  const emailReport = () => {
-    exportCsvDatabase();
-    const subject = encodeURIComponent("DBA Tontine Financial Report");
-    const body = encodeURIComponent(
-      `Hello,\n\nPlease find attached the latest DBA Tontine financial report.\n\nTotal Members: ${dashboardStats.totalMembers}\nTotal Savings: ${money(
-        dashboardStats.totalSav
-      )}\nTotal Ingoboka: ${money(
-        dashboardStats.totalIng
-      )}\nAvailable Cash: ${money(dashboardStats.availableCash)}\n\nRegards,\nDBA System`
-    );
-    window.location.href = `mailto:lendat2006@gmail.com?subject=${subject}&body=${body}`;
+  const reset = async () => {
+    if (window.prompt("This deletes ALL members and records. Type RESET to confirm.") !== "RESET") return;
+    const r = await run(() => api("/admin/reset", { method: "POST" }));
+    if (r) notify("All member records were deleted.");
   };
-
-  const clearDatabase = () => {
-    if (
-      !window.confirm(
-        "Are you sure you want to reset all database records to default?"
-      )
-    )
-      return;
-    setDb(INITIAL_DATA);
-    notify("Database reset to initial defaults.");
+  const email = () => {
+    exportCsv(calc, data.members);
+    const s = calc.stats;
+    const body = `Hello,\n\nPlease find attached the latest DBA Tontine financial report.\n\nTotal Members: ${s.totalMembers}\nTotal Savings: ${money(s.totalSav)}\nTotal Ingoboka: ${money(s.totalIng)}\nAvailable Cash: ${money(s.availableCash)}\n\nRegards,\nDBA System`;
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("DBA Tontine Financial Report")}&body=${encodeURIComponent(body)}`;
   };
-
-  // =====================================================
-  // MEMBER PORTAL HANDLERS
-  // =====================================================
-  const handleChangeMemberPassword = (e) => {
-    e.preventDefault();
-    if (memberNewPassword.length < 6) {
-      notify("Password must be at least 6 characters.", "error");
-      return;
-    }
-    if (memberNewPassword !== memberConfirmPassword) {
-      notify("Passwords do not match.", "error");
-      return;
-    }
-    setDb((prev) => ({
-      ...prev,
-      members: prev.members.map((m) =>
-        Number(m.id) === Number(currentMember.id)
-          ? { ...m, password: memberNewPassword }
-          : m
-      ),
-    }));
-    setMemberNewPassword("");
-    setMemberConfirmPassword("");
-    notify("Password updated successfully.");
-  };
-
-  const handlePassportUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setRegForm((prev) => ({ ...prev, passportPhoto: ev.target.result }));
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleSaveMemberRegistration = (e) => {
-    e.preventDefault();
-    setDb((prev) => ({
-      ...prev,
-      members: prev.members.map((m) =>
-        Number(m.id) === Number(currentMember.id)
-          ? {
-              ...m,
-              fullName: regForm.fullName.trim() || m.fullName,
-              nationalId: regForm.nationalId.trim(),
-              phone: regForm.phone.trim() || m.phone,
-              email: regForm.email.trim(),
-              passportPhoto: regForm.passportPhoto,
-              adherenceMonth: regForm.adherenceMonth,
-              ubwizigame: Math.min(10, Math.max(0, Number(regForm.ubwizigame) || 0)),
-              address: {
-                district: regForm.district,
-                sector: regForm.sector,
-                cell: regForm.cell,
-                village: regForm.village,
-              },
-              nextOfKin: {
-                fullName: regForm.kinName,
-                relationship: regForm.kinRelationship,
-                phone: regForm.kinPhone,
-                email: regForm.kinEmail,
-                district: regForm.kinDistrict,
-                sector: regForm.kinSector,
-                cell: regForm.kinCell,
-                village: regForm.kinVillage,
-              },
-            }
-          : m
-      ),
-    }));
-    notify("Membership details saved successfully.");
-  };
-
-  const handleSubmitMemberLoanApp = (e) => {
-    e.preventDefault();
-    const amt = Number(memberLoanForm.amount);
-    const maxAvail = availableLoanForMember(currentMember);
-    if (amt <= 0) {
-      notify("Enter a valid loan amount.", "error");
-      return;
-    }
-    if (amt > maxAvail) {
-      notify(`Amount exceeds your available limit (${money(maxAvail)}).`, "error");
-      return;
-    }
-    const appId = Date.now();
-    const appRecord = {
-      id: appId,
-      memberId: currentMember.id,
-      date: "2026-12-12",
-      amount: amt,
-      bank: `${memberLoanForm.bankName} (${memberLoanForm.bankAccount})`,
-      status: "PENDING",
-    };
-    const loanRecord = {
-      id: appId,
-      memberId: currentMember.id,
-      principal: amt,
-      months: 6,
-      rate: LOAN_RATE,
-      purpose: `Member portal loan request - Bank: ${memberLoanForm.bankName} ${memberLoanForm.bankAccount}`,
-      applicationDate: "2026-12-12",
-      approvedDate: "",
-      status: "PENDING",
-    };
-
-    setDb((prev) => ({
-      ...prev,
-      loanApplications: [appRecord, ...prev.loanApplications],
-      loans: [loanRecord, ...prev.loans],
-    }));
-
-    setMemberLoanForm((prev) => ({ ...prev, amount: "" }));
-    notify("Loan application submitted to DBA committee.");
-  };
-
-  const handleSendHelpQuestion = (e) => {
-    e.preventDefault();
-    if (!helpForm.question.trim()) {
-      notify("Please write your question before sending.", "error");
-      return;
-    }
-    const subject = encodeURIComponent(
-      `DBA Member Support - ${currentMember.fullName} (${currentMember.registrationNumber})`
-    );
-    const body = encodeURIComponent(
-      `Member: ${currentMember.fullName}\nReg No: ${currentMember.registrationNumber}\nPhone: ${helpForm.phone}\n\nQuestion:\n${helpForm.question}`
-    );
-    window.location.href = `mailto:lendat2006@gmail.com?subject=${subject}&body=${body}`;
-    setHelpForm((prev) => ({ ...prev, question: "" }));
-    notify("Opening email client to send your question.");
-  };
-
-  // =====================================================
-  // NAVIGATION ITEMS
-  // =====================================================
-  const adminNav = [
-    { id: "dashboard", label: "Dashboard", icon: Home },
-    { id: "members", label: "Members", icon: Users },
-    { id: "savings", label: "Savings", icon: Wallet },
-    { id: "ingoboka", label: "Ingoboka", icon: HeartHandshake },
-    { id: "loans", label: "Loans", icon: Banknote },
-    { id: "repayments", label: "Repayments", icon: Receipt },
-    { id: "expenses", label: "Expenses", icon: FileBarChart2 },
-    { id: "reports", label: "Reports", icon: FileBarChart2 },
-    { id: "database", label: "Database", icon: Database },
-    { id: "users", label: "Users", icon: ShieldCheck },
-  ];
-
-  const memberNav = [
-    { id: "memberHome", label: "Ahabanza / Home", icon: Home },
-    { id: "memberRegistration", label: "Kwiyandikisha / Profile", icon: UserPlus },
-    { id: "memberLoanApplication", label: "Gusaba Inguzanyo / Loans", icon: Banknote },
-    { id: "memberHelp", label: "Ubufasha / Help", icon: HelpCircle },
-  ];
-
-  const activeNavList =
-    currentUser?.role === "Administrator" ? adminNav : memberNav;
-  const activeNavItem = activeNavList.find((n) => n.id === activePage);
 
   return (
-    <div className="min-h-screen bg-white text-black text-xs flex flex-col">
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-lg shadow-lg flex items-center gap-2 text-xs font-semibold text-white ${
-            toast.type === "error" ? "bg-[#ff4500]" : "bg-[#15803d]"
-          }`}
-        >
-          {toast.type === "error" ? (
-            <AlertCircle className="w-4 h-4 shrink-0" />
+    <div className="space-y-8">
+      <Note>Records are stored in your Neon PostgreSQL database. Download a JSON backup regularly and keep it somewhere safe.</Note>
+      <Card title="Data tools">
+        <div className="flex flex-wrap gap-3">
+          <Btn onClick={() => exportCsv(calc, data.members)}><FileSpreadsheet className="h-4 w-4" /> Export Excel / CSV</Btn>
+          <Btn variant="success" onClick={backup}><Download className="h-4 w-4" /> Backup database (.json)</Btn>
+          <Btn onClick={email}><Mail className="h-4 w-4" /> Prepare email report</Btn>
+          <Btn variant="danger" onClick={reset}><Trash2 className="h-4 w-4" /> Delete all records</Btn>
+        </div>
+      </Card>
+      <Card title="Restore a backup">
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#0038a8] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#002878]">
+          <Upload className="h-4 w-4" /> Choose backup file (.json)
+          <input type="file" accept=".json,application/json" onChange={restore} className="hidden" />
+        </label>
+      </Card>
+    </div>
+  );
+}
+
+function AdminUsers({ data, run, notify, showSecret }) {
+  const [pw, setPw] = useState({ currentPassword: "", newPassword: "" });
+  const resetMember = async (m) => {
+    if (!window.confirm(`Generate a new password for ${m.fullName}?`)) return;
+    const r = await run(() => api(`/members/${m.id}/reset-password`, { method: "POST" }));
+    if (r) showSecret({ title: "New password", text: `New login details for ${m.fullName}:`, lines: [`Member ID: ${m.registrationNumber}`, `Password: ${r.password}`] });
+  };
+  const changePw = async (e) => {
+    e.preventDefault();
+    const r = await run(() => api("/admin/password", { method: "POST", body: pw }));
+    if (r) {
+      setPw({ currentPassword: "", newPassword: "" });
+      notify("Administrator password updated.");
+    }
+  };
+  return (
+    <div className="space-y-8">
+      <div className="grid gap-8 lg:grid-cols-2">
+        <Card title="Administrator accounts">
+          <div className="space-y-3">
+            {data.adminUsers.map((u) => (
+              <div key={u.id} className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
+                <span><strong>{u.username}</strong> - {u.role}</span>
+                <Badge tone="green">Active</Badge>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card title="Change your password">
+          <form onSubmit={changePw} className="space-y-4">
+            <Field label="Current password" type="password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} required />
+            <Field label="New password (min 8 characters)" type="password" minLength={8} value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} required />
+            <Btn type="submit" variant="success">Update password</Btn>
+          </form>
+        </Card>
+      </div>
+      <Card title="Member login accounts">
+        {data.members.length === 0 ? <Empty>No members yet.</Empty> : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {data.members.map((m) => (
+              <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                <div>
+                  <div className="font-bold">{m.registrationNumber} - {m.fullName}</div>
+                  <div className="text-sm text-slate-500">{m.phone}</div>
+                </div>
+                <Btn size="sm" variant="danger" onClick={() => resetMember(m)}>Generate new password</Btn>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/* =====================================================================
+   MEMBER PAGES
+===================================================================== */
+function MemberHome({ calc, member, run, notify, setPage }) {
+  const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirm: "" });
+  const timeline = calc.timeline(member.id);
+
+  const changePw = async (e) => {
+    e.preventDefault();
+    if (pw.newPassword.length < 6) return notify("Password must be at least 6 characters.", "error");
+    if (pw.newPassword !== pw.confirm) return notify("Passwords do not match.", "error");
+    const r = await run(() => api("/member/password", { method: "POST", body: { currentPassword: pw.currentPassword, newPassword: pw.newPassword } }));
+    if (r) {
+      setPw({ currentPassword: "", newPassword: "", confirm: "" });
+      notify("Password updated successfully.");
+    }
+  };
+
+  const cards = [
+    ["Umugabane", member.umugabane || 1, "blue"],
+    ["Ubwizigame", member.ubwizigame || 0, "blue"],
+    ["Total shares", calc.totalShares(member), "blue"],
+    ["Total savings", money(calc.savingsTotal(member.id)), "green"],
+    ["Ingoboka", money(calc.ingobokaTotal(member.id)), "green"],
+    ["Penalties", money(calc.penaltiesTotal(member.id)), "orange"],
+    ["Outstanding loan", money(calc.memberLoansTotal(member.id)), "orange"],
+    ["12-month loan limit", money(calc.twelveMonthSaving(member)), "blue"],
+  ];
+
+  return (
+    <div className="space-y-8">
+      <div className="flex items-center justify-between gap-4 rounded-2xl border-b-4 border-[#15803d] bg-[#0038a8] p-6 text-white sm:p-8">
+        <div>
+          <h2 className="text-xl font-bold">DUFASHANYE BAREZI AGAHENEREZO</h2>
+          <p className="mt-2 text-white/90">Murakaza neza muri DBA, <strong>{member.fullName}</strong>.</p>
+        </div>
+        {member.passportPhoto ? (
+          <img src={member.passportPhoto} alt="Your passport photo" className="h-16 w-16 shrink-0 rounded-xl border-2 border-white object-cover" />
+        ) : (
+          <img src={LOGO_SVG} alt="DBA logo" className="h-14 w-14 shrink-0 rounded-xl bg-white p-1" />
+        )}
+      </div>
+
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map(([l, v, tone]) => <Stat key={l} label={l} value={v} tone={tone} />)}
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-2">
+        <Card title="Change password / Hindura ijambo ry'ibanga">
+          <form onSubmit={changePw} className="space-y-4">
+            <Field label="Current password" type="password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} required />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="New password (min 6)" type="password" value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} required />
+              <Field label="Confirm password" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} required />
+            </div>
+            <Btn type="submit" variant="success">Save new password</Btn>
+          </form>
+        </Card>
+        <Card title="Registration profile / Kwiyandikisha">
+          <p className="leading-relaxed text-slate-600">Update your membership details, address, next of kin and passport photo.</p>
+          <Btn className="mt-6" onClick={() => setPage("memberRegistration")}>Open registration form</Btn>
+        </Card>
+      </div>
+
+      <Card title="My monthly records">
+        {timeline.length === 0 ? <Empty>No monthly contribution records yet.</Empty> : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {timeline.map((row) => (
+              <div key={row.month} className="space-y-1 rounded-xl border border-slate-200 p-4 text-sm">
+                <div className="font-bold text-[#0038a8]">{row.month}</div>
+                <div>Savings: {money(row.sav)}</div>
+                <div>Ingoboka: {money(row.ing)}</div>
+                <div className="text-[#ff4500]">Penalties: {money(row.pen)}</div>
+                <div className="font-bold text-[#15803d]">Cumulative: {money(row.cumulative)}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+const ADDRESS_FIELDS = [["district", "District / Akarere"], ["sector", "Sector / Umurenge"], ["cell", "Cell / Akagari"], ["village", "Village / Umudugudu"]];
+const KIN_FIELDS = [["fullName", "Full name"], ["relationship", "Relationship"], ["phone", "Telephone"], ["email", "Email"], ["district", "District"], ["sector", "Sector"], ["cell", "Cell"], ["village", "Village"]];
+
+function MemberProfile({ member, run, notify }) {
+  const [f, setF] = useState(() => ({
+    fullName: member.fullName || "",
+    nationalId: member.nationalId || "",
+    phone: member.phone || "",
+    email: member.email || "",
+    adherenceMonth: member.adherenceMonth || "",
+    passportPhoto: member.passportPhoto || "",
+    address: { district: "", sector: "", cell: "", village: "", ...(member.address || {}) },
+    nextOfKin: { fullName: "", relationship: "", phone: "", email: "", district: "", sector: "", cell: "", village: "", ...(member.nextOfKin || {}) },
+  }));
+  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const setNested = (group, k) => (e) => setF((p) => ({ ...p, [group]: { ...p[group], [k]: e.target.value } }));
+
+  const onPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const data = await compressImage(file);
+      setF((p) => ({ ...p, passportPhoto: data }));
+    } catch {
+      notify("Could not read that image.", "error");
+    }
+  };
+
+  const save = async (e) => {
+    e.preventDefault();
+    const r = await run(() => api("/member/profile", { method: "PUT", body: f }));
+    if (r) notify("Membership details saved successfully.");
+  };
+
+  return (
+    <form onSubmit={save} className="space-y-8">
+      <Card title="Personal details / Amakuru yawe">
+        <div className="grid gap-5 md:grid-cols-2">
+          <Field label="Amazina yose / Full names" value={f.fullName} onChange={set("fullName")} required />
+          <Field label="Indangamuntu / National ID" value={f.nationalId} onChange={set("nationalId")} />
+          <Field label="Telefoni / Telephone" value={f.phone} onChange={set("phone")} required />
+          <Field label="Imeyili / Email" type="email" value={f.email} onChange={set("email")} />
+          <Field label="Ukwezi watangiriyemo / Starting month" type="month" value={f.adherenceMonth} onChange={set("adherenceMonth")} />
+          <Field label="Ubwizigame (set by administrator)" value={member.ubwizigame || 0} readOnly />
+          {ADDRESS_FIELDS.map(([k, label]) => (
+            <Field key={k} label={label} value={f.address[k]} onChange={setNested("address", k)} />
+          ))}
+        </div>
+        <div className="mt-6 flex flex-wrap items-center gap-5">
+          {f.passportPhoto && <img src={f.passportPhoto} alt="Passport" className="h-20 w-20 rounded-xl border border-slate-200 object-cover" />}
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-semibold text-slate-700">Ifoto ngufi / Passport size photo</span>
+            <input type="file" accept="image/*" onChange={onPhoto} className="text-sm" />
+          </label>
+        </div>
+      </Card>
+
+      <Card title="Next of kin / Uwo mufitanye isano">
+        <div className="grid gap-5 md:grid-cols-2">
+          {KIN_FIELDS.map(([k, label]) => (
+            <Field key={k} label={label} value={f.nextOfKin[k]} onChange={setNested("nextOfKin", k)} />
+          ))}
+        </div>
+      </Card>
+
+      <Btn type="submit" variant="success" size="lg">Save registration / Emeza kwiyandikisha</Btn>
+    </form>
+  );
+}
+
+function MemberLoans({ calc, data, member, run, notify }) {
+  const [form, setForm] = useState({ bankName: "", bankAccount: "", amount: "", months: 6 });
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const available = calc.availableLoan(member);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const amt = Number(form.amount);
+    if (!(amt > 0)) return notify("Enter a valid loan amount.", "error");
+    if (amt > available) return notify(`Amount exceeds your available limit (${money(available)}).`, "error");
+    const r = await run(() => api("/member/loans", { method: "POST", body: { ...form, amount: amt, months: Number(form.months) || 6 } }));
+    if (r) {
+      setForm((f) => ({ ...f, amount: "" }));
+      notify("Loan application submitted to the DBA committee.");
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="grid gap-5 sm:grid-cols-3">
+        <Stat label="12-month savings limit" value={money(calc.twelveMonthSaving(member))} tone="blue" />
+        <Stat label="Current loans" value={money(calc.memberLoansTotal(member.id))} tone="orange" />
+        <Stat label="Available loan limit" value={money(available)} tone="green" />
+      </div>
+
+      <Card title="Gusaba inguzanyo / Apply for a loan">
+        <form onSubmit={submit} className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-4">
+            <Field label="Amazina yose / Full name" value={member.fullName} readOnly />
+            <Field label="Izina rya Banki / Bank name" value={form.bankName} onChange={set("bankName")} required />
+            <Field label="Konti ya Banki / Bank account no." value={form.bankAccount} onChange={set("bankAccount")} required />
+          </div>
+          <div className="space-y-4">
+            <Field label="Amafaranga wifuza / Loan amount (RWF)" type="number" min={1} value={form.amount} onChange={set("amount")} required />
+            <Field label="Loan period (months)" type="number" min={1} value={form.months} onChange={set("months")} required />
+            <Note>Interest is 2% per month on the remaining balance.</Note>
+          </div>
+          <div className="md:col-span-2"><Btn type="submit" variant="danger">Ohereza ubusabe / Submit loan request</Btn></div>
+        </form>
+      </Card>
+
+      <Card title="My loan requests">
+        {data.loans.length === 0 ? <Empty>You have not requested a loan yet.</Empty> : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {data.loans.map((l) => (
+              <div key={l.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                <div>
+                  <strong>{money(l.principal)}</strong>
+                  <div className="text-sm text-slate-500">{l.applicationDate}{l.bankName ? ` - ${l.bankName}` : ""}</div>
+                </div>
+                <Badge tone={loanTone(l.status)}>{l.status}</Badge>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function MemberHelp({ member, notify }) {
+  const [phone, setPhone] = useState(member.phone || "");
+  const [question, setQuestion] = useState("");
+  const send = (e) => {
+    e.preventDefault();
+    if (!question.trim()) return notify("Please write your question before sending.", "error");
+    const subject = encodeURIComponent(`DBA Member Support - ${member.fullName} (${member.registrationNumber})`);
+    const body = encodeURIComponent(`Member: ${member.fullName}\nReg No: ${member.registrationNumber}\nPhone: ${phone}\n\nQuestion:\n${question}`);
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
+    setQuestion("");
+    notify("Opening your email app to send the question.");
+  };
+  return (
+    <Card title="Ubufasha / Help" className="max-w-2xl">
+      <p className="mb-6 leading-relaxed text-slate-600">Send your question or complaint to the administrator at <strong>{SUPPORT_EMAIL}</strong>.</p>
+      <form onSubmit={send} className="space-y-5">
+        <Field label="Telephone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <Field label="Ikibazo cyawe / Question or complaint" as="textarea" rows={5} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Andika ikibazo cyawe hano..." />
+        <Btn type="submit"><Mail className="h-4 w-4" /> Ohereza / Send question</Btn>
+      </form>
+    </Card>
+  );
+}
+
+/* =====================================================================
+   WORKSPACE (logged-in layout)
+===================================================================== */
+const ADMIN_NAV = [
+  { id: "dashboard", label: "Dashboard", icon: HomeIcon, View: AdminDashboard },
+  { id: "members", label: "Members", icon: Users, View: AdminMembers },
+  { id: "savings", label: "Savings", icon: Wallet, View: AdminSavings },
+  { id: "ingoboka", label: "Ingoboka", icon: HeartHandshake, View: AdminIngoboka },
+  { id: "loans", label: "Loans", icon: Banknote, View: AdminLoans },
+  { id: "repayments", label: "Repayments", icon: RotateCcw, View: AdminRepayments },
+  { id: "expenses", label: "Expenses", icon: Receipt, View: AdminExpenses },
+  { id: "reports", label: "Reports", icon: FileBarChart2, View: AdminReports },
+  { id: "database", label: "Database", icon: Database, View: AdminDatabase },
+  { id: "users", label: "Users", icon: ShieldCheck, View: AdminUsers },
+];
+const MEMBER_NAV = [
+  { id: "memberHome", label: "Ahabanza / Home", icon: HomeIcon, View: MemberHome },
+  { id: "memberRegistration", label: "Kwiyandikisha / Profile", icon: UserPlus, View: MemberProfile },
+  { id: "memberLoanApplication", label: "Gusaba Inguzanyo / Loans", icon: Banknote, View: MemberLoans },
+  { id: "memberHelp", label: "Ubufasha / Help", icon: HelpCircle, View: MemberHelp },
+];
+
+function Workspace({ user, member, data, calc, page, setPage, menuOpen, setMenuOpen, run, notify, showSecret, lang }) {
+  const isAdmin = user.role === "Administrator";
+  const nav = isAdmin ? ADMIN_NAV : MEMBER_NAV;
+  const active = nav.find((n) => n.id === page) || nav[0];
+  const View = active.View;
+
+  return (
+    <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+      <div className="flex flex-col items-start gap-8 lg:flex-row">
+        <aside className={`${menuOpen ? "block" : "hidden"} w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-3 lg:sticky lg:top-24 lg:block lg:w-64`}>
+          <div className="mb-2 border-b border-slate-200 px-3 pb-3 pt-2 text-sm font-bold text-[#0038a8]">
+            {isAdmin ? "Admin menu" : "Member menu"}
+          </div>
+          <nav className="space-y-1">
+            {nav.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => { setPage(id); setMenuOpen(false); }}
+                className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-3.5 py-2.5 text-left text-sm font-semibold transition ${active.id === id ? "bg-[#0038a8] text-white" : "text-slate-800 hover:bg-[#15803d]/10 hover:text-[#15803d]"}`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <section className="w-full min-w-0 flex-1 space-y-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0038a8] pb-4">
+            <div>
+              <span className="text-sm font-semibold text-[#15803d]">{user.role} workspace</span>
+              <h1 className="text-2xl font-bold text-[#0038a8]">{active.label}</h1>
+            </div>
+            <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-[#0038a8]">{lang === "en" ? "English" : "Kinyarwanda"}</span>
+          </div>
+          {!isAdmin && !member ? (
+            <Empty>Your member record could not be found. Please sign in again.</Empty>
           ) : (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} setPage={setPage} />
           )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   ROOT
+===================================================================== */
+const EMPTY = { adminUsers: [], members: [], savings: [], ingoboka: [], loans: [], repayments: [], expenses: [] };
+
+export default function Home() {
+  const [lang, setLang] = useState("en");
+  const t = TR[lang];
+
+  const [user, setUser] = useState(null);
+  const [data, setData] = useState(EMPTY);
+  const [booting, setBooting] = useState(!!getToken());
+  const [page, setPage] = useState("dashboard");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [authModal, setAuthModal] = useState(null);
+  const [secret, setSecret] = useState(null);
+  const toastTimer = useRef(null);
+
+  const notify = useCallback((msg, type = "success") => {
+    setToast({ msg, type });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const r = await api("/bootstrap");
+    setUser(r.user);
+    setData(r.data);
+    return r;
+  }, []);
+
+  const logout = useCallback((silent) => {
+    clearToken();
+    setUser(null);
+    setData(EMPTY);
+    setMenuOpen(false);
+    if (silent !== true) notify("Logged out successfully.");
+  }, [notify]);
+
+  // restore session on load
+  useEffect(() => {
+    if (!getToken()) {
+      setBooting(false);
+      return;
+    }
+    refresh()
+      .then((r) => setPage(r.user.role === "Administrator" ? "dashboard" : "memberHome"))
+      .catch(() => clearToken())
+      .finally(() => setBooting(false));
+  }, [refresh]);
+
+  // run an API call, then reload the data; returns the result or null on failure
+  const run = useCallback(async (fn) => {
+    try {
+      const r = await fn();
+      await refresh();
+      return r || {};
+    } catch (e) {
+      if (e.status === 401) {
+        logout(true);
+        notify("Your session expired. Please sign in again.", "error");
+      } else {
+        notify(e.message, "error");
+      }
+      return null;
+    }
+  }, [refresh, logout, notify]);
+
+  const calc = useMemo(() => makeCalc(data), [data]);
+  const member = user?.role === "Member" ? calc.memberById(user.memberId) : null;
+
+  const handleAuthDone = async (r, regNo) => {
+    setToken(r.token);
+    const boot = await refresh();
+    setPage(boot.user.role === "Administrator" ? "dashboard" : "memberHome");
+    setAuthModal(null);
+    setMenuOpen(false);
+    notify(regNo ? `Account created! Your member ID is ${regNo}.` : `Welcome, ${r.name}`);
+  };
+
+  if (booting) {
+    return <div className="flex min-h-screen items-center justify-center text-slate-500">Loading DBA...</div>;
+  }
+
+  return (
+    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-white text-[15px] leading-normal text-slate-900" style={{ fontFamily: "'Figtree', 'Segoe UI', system-ui, sans-serif" }}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap'); html{scroll-behavior:smooth} @media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}`}</style>
+
+      {toast && (
+        <div role="status" className={`fixed right-4 top-4 z-[70] flex max-w-sm items-start gap-2.5 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${toast.type === "error" ? "bg-[#ff4500]" : "bg-[#15803d]"}`}>
+          {toast.type === "error" ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}
           <span>{toast.msg}</span>
         </div>
       )}
 
-      {/* =====================================================
-          TOP HEADER BAR (BLUE + GREEN + ORANGERED + WHITE/BLACK)
-      ===================================================== */}
-      <header className="bg-[#0038a8] text-white border-b-2 border-[#15803d]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            {currentUser && (
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen((v) => !v)}
-                className="lg:hidden p-2 rounded bg-[#002878] hover:bg-[#001d59] text-white cursor-pointer"
-                aria-label="Toggle Menu"
-              >
-                {mobileMenuOpen ? (
-                  <X className="w-4 h-4" />
-                ) : (
-                  <Menu className="w-4 h-4" />
-                )}
-              </button>
-            )}
-            <img
-              src={LOGO_SVG}
-              alt="DBA Logo"
-              className="w-10 h-10 rounded-lg bg-white p-0.5 shrink-0"
-            />
-            <div>
-              <h1 className="text-sm sm:text-base font-bold tracking-wide leading-tight text-white">
-                {t.orgName}
-              </h1>
-              <p className="text-[11px] text-white/90">{t.orgSubtitle}</p>
-            </div>
-          </div>
+      <Header
+        t={t} lang={lang} setLang={setLang} user={user} member={member}
+        openAuth={setAuthModal} onLogout={() => logout()} menuOpen={menuOpen} setMenuOpen={setMenuOpen}
+      />
 
-          <div className="flex items-center gap-3">
-            {/* English / Kinyarwanda Switcher */}
-            <div className="inline-flex items-center bg-[#002878] border border-white/25 rounded-lg p-1 text-[11px]">
-              <Globe className="w-3.5 h-3.5 text-white ml-1.5 mr-1" />
-              <button
-                type="button"
-                onClick={() => setLang("en")}
-                className={`px-2.5 py-1 rounded font-semibold transition cursor-pointer ${
-                  lang === "en"
-                    ? "bg-[#15803d] text-white"
-                    : "text-white/85 hover:text-white"
-                }`}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang("rw")}
-                className={`px-2.5 py-1 rounded font-semibold transition cursor-pointer ${
-                  lang === "rw"
-                    ? "bg-[#15803d] text-white"
-                    : "text-white/85 hover:text-white"
-                }`}
-              >
-                Kinyarwanda
-              </button>
-            </div>
-
-            {currentUser && (
-              <>
-                <span className="hidden sm:inline-block bg-[#15803d] text-white px-3 py-1.5 rounded-lg text-[11px] font-semibold">
-                  {currentUser.role === "Administrator"
-                    ? `Admin: ${currentUser.username}`
-                    : `${currentMember?.registrationNumber} • ${currentMember?.fullName}`}
-                </span>
-                <button
-                  onClick={handleLogout}
-                  className="bg-[#ff4500] hover:bg-[#d93b00] text-white px-3 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>{t.logout}</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* =====================================================
-          1. SPACIOUS MULTI-SECTION LANDING & SIGN-IN PAGE
-      ===================================================== */}
-      {!currentUser ? (
-        <div className="flex-1 bg-white">
-          {/* Spacious Hero Section */}
-          <section className="bg-[#0038a8] text-white py-10 sm:py-14 border-b-4 border-[#15803d]">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-7 space-y-4">
-                <div className="inline-flex items-center gap-2 bg-[#15803d] text-white px-3.5 py-1.5 rounded-full text-[11px] font-semibold">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>{t.heroBadge}</span>
-                </div>
-
-                <h2 className="text-2xl sm:text-4xl font-bold leading-tight text-white">
-                  {t.heroTitle}
-                </h2>
-
-                <p className="text-xs sm:text-sm text-white/95 leading-relaxed max-w-2xl">
-                  {t.heroDesc}
-                </p>
-
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <a
-                    href="#portal-signin"
-                    className="bg-[#ff4500] hover:bg-[#d93b00] text-white font-semibold px-5 py-2.5 rounded-lg text-xs inline-flex items-center gap-2"
-                  >
-                    <span>{t.ctaLogin}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </a>
-                  <a
-                    href="#cooperative-rules"
-                    className="bg-white hover:bg-black/5 text-[#0038a8] font-semibold px-5 py-2.5 rounded-lg text-xs inline-flex items-center gap-2"
-                  >
-                    <span>{t.ctaRules}</span>
-                  </a>
-                </div>
-              </div>
-
-              {/* Clean Highlight Box */}
-              <div className="lg:col-span-5 bg-white text-black rounded-xl p-6 border-2 border-[#15803d] space-y-4">
-                <div className="flex items-center justify-between border-b border-black/10 pb-3">
-                  <h3 className="text-sm font-bold text-[#0038a8]">
-                    DBA Key Figures
-                  </h3>
-                  <span className="bg-[#15803d] text-white px-2.5 py-0.5 rounded text-[10px] font-bold">
-                    {lang === "en" ? "EN" : "RW"}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3.5 rounded-lg border border-black/15 bg-white">
-                    <span className="text-[11px] text-black/70 block">
-                      Umugabane
-                    </span>
-                    <strong className="text-sm font-bold text-[#15803d]">
-                      {money(UMUGABANE_VALUE)}
-                    </strong>
-                    <span className="text-[10px] text-black/60 block mt-0.5">
-                      / month
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-lg border border-black/15 bg-white">
-                    <span className="text-[11px] text-black/70 block">
-                      Ubwizigame
-                    </span>
-                    <strong className="text-sm font-bold text-[#0038a8]">
-                      {money(UBWIZIGAME_VALUE)}
-                    </strong>
-                    <span className="text-[10px] text-black/60 block mt-0.5">
-                      / share (max 10)
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-lg border border-black/15 bg-white">
-                    <span className="text-[11px] text-black/70 block">
-                      Ingoboka
-                    </span>
-                    <strong className="text-sm font-bold text-[#0038a8]">
-                      {money(INGOBOKA_VALUE)}
-                    </strong>
-                    <span className="text-[10px] text-black/60 block mt-0.5">
-                      / month
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-lg border border-black/15 bg-white">
-                    <span className="text-[11px] text-black/70 block">
-                      Monthly Loan Rate
-                    </span>
-                    <strong className="text-sm font-bold text-[#ff4500]">
-                      {(LOAN_RATE * 100).toFixed(0)}%
-                    </strong>
-                    <span className="text-[10px] text-black/60 block mt-0.5">
-                      after 10th: +20% penalty
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Section 2: Core Cooperative Rules (Spacious 3-Column Grid) */}
-          <section
-            id="cooperative-rules"
-            className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-12"
-          >
-            <div className="mb-6">
-              <h3 className="text-lg sm:text-xl font-bold text-[#0038a8]">
-                {t.guideTitle}
-              </h3>
-              <p className="text-xs text-black/75 mt-1">{t.guideSub}</p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="bg-white border border-black/15 border-t-4 border-t-[#15803d] rounded-xl p-6 space-y-2.5">
-                <div className="flex items-center gap-2 text-[#15803d] font-bold text-sm">
-                  <TrendingUp className="w-4 h-4 shrink-0" />
-                  <span>{t.rule1Title}</span>
-                </div>
-                <p className="text-xs text-black/80 leading-relaxed">
-                  {t.rule1Desc}
-                </p>
-              </div>
-
-              <div className="bg-white border border-black/15 border-t-4 border-t-[#0038a8] rounded-xl p-6 space-y-2.5">
-                <div className="flex items-center gap-2 text-[#0038a8] font-bold text-sm">
-                  <HeartHandshake className="w-4 h-4 shrink-0" />
-                  <span>{t.rule2Title}</span>
-                </div>
-                <p className="text-xs text-black/80 leading-relaxed">
-                  {t.rule2Desc}
-                </p>
-              </div>
-
-              <div className="bg-white border border-black/15 border-t-4 border-t-[#ff4500] rounded-xl p-6 space-y-2.5">
-                <div className="flex items-center gap-2 text-[#ff4500] font-bold text-sm">
-                  <Clock className="w-4 h-4 shrink-0" />
-                  <span>{t.rule3Title}</span>
-                </div>
-                <p className="text-xs text-black/80 leading-relaxed">
-                  {t.rule3Desc}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Section 3: Workflow Steps + Dedicated Sign-In Form */}
-          <section
-            id="portal-signin"
-            className="max-w-7xl mx-auto px-4 sm:px-6 pb-12"
-          >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              {/* Left 7 Columns: 3 Clear Steps */}
-              <div className="lg:col-span-7 space-y-4">
-                <div className="bg-white border border-black/15 border-l-4 border-l-[#15803d] rounded-xl p-5 space-y-1.5">
-                  <h4 className="text-sm font-bold text-[#15803d]">
-                    {t.step1Title}
-                  </h4>
-                  <p className="text-xs text-black/80 leading-relaxed">
-                    {t.step1Desc}
-                  </p>
-                </div>
-
-                <div className="bg-white border border-black/15 border-l-4 border-l-[#ff4500] rounded-xl p-5 space-y-1.5">
-                  <h4 className="text-sm font-bold text-[#ff4500]">
-                    {t.step2Title}
-                  </h4>
-                  <p className="text-xs text-black/80 leading-relaxed">
-                    {t.step2Desc}
-                  </p>
-                </div>
-
-                <div className="bg-white border border-black/15 border-l-4 border-l-[#0038a8] rounded-xl p-5 space-y-1.5">
-                  <h4 className="text-sm font-bold text-[#0038a8]">
-                    {t.step3Title}
-                  </h4>
-                  <p className="text-xs text-black/80 leading-relaxed">
-                    {t.step3Desc}
-                  </p>
-                </div>
-              </div>
-
-              {/* Right 5 Columns: Portal Sign-In Card */}
-              <div className="lg:col-span-5 bg-white border-2 border-[#0038a8] rounded-xl p-6">
-                <div className="flex items-center gap-2 mb-4 pb-3 border-b border-black/10">
-                  <Lock className="w-4 h-4 text-[#0038a8]" />
-                  <h3 className="text-base font-bold text-[#0038a8]">
-                    {t.signInTitle}
-                  </h3>
-                </div>
-
-                <form onSubmit={handleLogin} className="space-y-4">
-                  <div>
-                    <label className="block text-[11px] font-bold text-black mb-1.5">
-                      {t.roleLabel}
-                    </label>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {[
-                        { key: "Administrator", label: t.adminRole },
-                        { key: "Member", label: t.memberRole },
-                      ].map((role) => (
-                        <button
-                          type="button"
-                          key={role.key}
-                          onClick={() => setLoginRole(role.key)}
-                          className={`py-2 px-3 rounded-lg border text-xs font-semibold transition cursor-pointer ${
-                            loginRole === role.key
-                              ? "bg-[#0038a8] text-white border-[#0038a8]"
-                              : "bg-white text-black border-black/25 hover:bg-black/5"
-                          }`}
-                        >
-                          {role.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-black mb-1.5">
-                      {loginRole === "Administrator"
-                        ? t.adminIdLabel
-                        : t.memberIdLabel}
-                    </label>
-                    <input
-                      type="text"
-                      value={loginId}
-                      onChange={(e) => setLoginId(e.target.value)}
-                      placeholder={
-                        loginRole === "Administrator"
-                          ? t.adminIdPlaceholder
-                          : t.memberIdPlaceholder
-                      }
-                      className="w-full px-3 py-2 border border-black/30 rounded-lg text-xs text-black focus:outline-none focus:border-[#0038a8]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-black mb-1.5">
-                      {t.passwordLabel}
-                    </label>
-                    <input
-                      type="password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder={t.passwordPlaceholder}
-                      className="w-full px-3 py-2 border border-black/30 rounded-lg text-xs text-black focus:outline-none focus:border-[#0038a8]"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full bg-[#15803d] hover:bg-[#166534] text-white font-semibold py-2.5 rounded-lg text-xs inline-flex items-center justify-center gap-2 transition cursor-pointer"
-                  >
-                    <span>{t.loginBtn}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </form>
-
-                <p className="text-[11px] text-black/70 mt-4 pt-3 border-t border-black/10">
-                  {t.demoNote}
-                </p>
-              </div>
-            </div>
-          </section>
-        </div>
+      {!user ? (
+        <Landing t={t} openAuth={setAuthModal} />
       ) : (
-        /* =====================================================
-            AUTHENTICATED WORKSPACE: COMPACT LEFT SIDEBAR + WIDE RIGHT CONTENT PANEL
-        ===================================================== */
-        <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
-          <div className="flex flex-col lg:flex-row gap-6 items-start">
-            {/* Compact Left Navigation Div */}
-            <aside
-              className={`${
-                mobileMenuOpen ? "block" : "hidden"
-              } lg:block w-full lg:w-56 shrink-0 bg-white border border-black/20 rounded-xl p-2.5 lg:sticky lg:top-4`}
-            >
-              <div className="px-2.5 py-2 mb-1.5 border-b border-black/10">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0038a8] block">
-                  {currentUser.role === "Administrator"
-                    ? "Admin Menu"
-                    : "Member Menu"}
-                </span>
-              </div>
-
-              <nav className="space-y-1">
-                {activeNavList.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activePage === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        setActivePage(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer ${
-                        isActive
-                          ? "bg-[#0038a8] text-white"
-                          : "text-black hover:bg-[#15803d]/10 hover:text-[#15803d]"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </aside>
-
-            {/* Right Main Content Div (Changes Dynamically When Left Item Clicked) */}
-            <section className="flex-1 w-full min-w-0 bg-white border border-black/15 rounded-xl p-4 sm:p-6 space-y-5">
-              {/* Current Section Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-[#0038a8]">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#15803d]">
-                    {currentUser.role} Workspace
-                  </span>
-                  <h2 className="text-base sm:text-lg font-bold text-[#0038a8]">
-                    {activeNavItem?.label}
-                  </h2>
-                </div>
-                <span className="text-[11px] font-semibold px-3 py-1 rounded bg-[#0038a8] text-white">
-                  {lang === "en" ? "English" : "Kinyarwanda"}
-                </span>
-              </div>
-
-              {/* =====================================================
-                  2. ADMIN DASHBOARD
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "dashboard" && (
-                  <div className="space-y-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                      {[
-                        {
-                          label: "Total Members",
-                          value: dashboardStats.totalMembers,
-                          border: "border-l-[#0038a8]",
-                          text: "text-[#0038a8]",
-                        },
-                        {
-                          label: "Total Normal Savings",
-                          value: money(dashboardStats.totalSav),
-                          border: "border-l-[#15803d]",
-                          text: "text-[#15803d]",
-                        },
-                        {
-                          label: "Total Ingoboka Fund",
-                          value: money(dashboardStats.totalIng),
-                          border: "border-l-[#0038a8]",
-                          text: "text-[#0038a8]",
-                        },
-                        {
-                          label: "Total Penalties",
-                          value: money(dashboardStats.totalPen),
-                          border: "border-l-[#ff4500]",
-                          text: "text-[#ff4500]",
-                        },
-                        {
-                          label: "Active Loans Principal",
-                          value: money(dashboardStats.activeLoansPrincipal),
-                          border: "border-l-[#0038a8]",
-                          text: "text-[#0038a8]",
-                        },
-                        {
-                          label: "Loan Interest Collected",
-                          value: money(dashboardStats.totalIntCollected),
-                          border: "border-l-[#15803d]",
-                          text: "text-[#15803d]",
-                        },
-                        {
-                          label: "Total Expenses",
-                          value: money(dashboardStats.totalExp),
-                          border: "border-l-[#ff4500]",
-                          text: "text-[#ff4500]",
-                        },
-                        {
-                          label: "Available Cash Balance",
-                          value: money(dashboardStats.availableCash),
-                          border: "border-l-[#15803d]",
-                          text: "text-[#15803d]",
-                        },
-                      ].map((card, i) => (
-                        <div
-                          key={i}
-                          className={`bg-white border border-black/15 border-l-4 ${card.border} rounded-xl p-4`}
-                        >
-                          <span className="text-[11px] text-black/70 font-semibold">
-                            {card.label}
-                          </span>
-                          <p className={`text-sm font-bold mt-1.5 ${card.text}`}>
-                            {card.value}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                      <div className="xl:col-span-8 bg-white border border-black/15 rounded-xl p-5 space-y-4">
-                        <h3 className="text-sm font-bold text-[#0038a8]">
-                          Cooperative Fund Overview
-                        </h3>
-                        <div className="space-y-3.5">
-                          {[
-                            {
-                              label: "Normal Savings (Umugabane + Ubwizigame)",
-                              val: dashboardStats.totalSav,
-                              color: "bg-[#15803d]",
-                            },
-                            {
-                              label: "Ingoboka Solidarity Fund",
-                              val: dashboardStats.totalIng,
-                              color: "bg-[#0038a8]",
-                            },
-                            {
-                              label: "Active Loans Principal",
-                              val: dashboardStats.activeLoansPrincipal,
-                              color: "bg-[#0038a8]",
-                            },
-                            {
-                              label: "Penalties & Interest Collected",
-                              val:
-                                dashboardStats.totalPen +
-                                dashboardStats.totalIntCollected,
-                              color: "bg-[#ff4500]",
-                            },
-                            {
-                              label: "Operational Expenses",
-                              val: dashboardStats.totalExp,
-                              color: "bg-[#ff4500]",
-                            },
-                          ].map((item, idx) => {
-                            const maxVal = Math.max(
-                              dashboardStats.totalSav,
-                              dashboardStats.activeLoansPrincipal,
-                              100000
-                            );
-                            const pct = Math.min(
-                              100,
-                              Math.round((item.val / maxVal) * 100)
-                            );
-                            return (
-                              <div key={idx}>
-                                <div className="flex justify-between text-xs mb-1">
-                                  <span className="font-semibold text-black">
-                                    {item.label}
-                                  </span>
-                                  <span className="font-bold text-black">
-                                    {money(item.val)}
-                                  </span>
-                                </div>
-                                <div className="w-full bg-black/10 rounded-full h-2.5 overflow-hidden">
-                                  <div
-                                    style={{ width: `${pct}%` }}
-                                    className={`${item.color} h-full rounded-full`}
-                                  />
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="xl:col-span-4 bg-white border border-black/15 rounded-xl p-5 space-y-2.5">
-                        <h3 className="text-sm font-bold text-[#0038a8] mb-2">
-                          Quick Actions
-                        </h3>
-                        <button
-                          onClick={() => setActivePage("members")}
-                          className="w-full text-left px-3.5 py-2.5 rounded-lg border border-black/15 hover:border-[#0038a8] font-semibold text-[#0038a8] cursor-pointer"
-                        >
-                          + Register New Member
-                        </button>
-                        <button
-                          onClick={() => setActivePage("savings")}
-                          className="w-full text-left px-3.5 py-2.5 rounded-lg border border-black/15 hover:border-[#15803d] font-semibold text-[#15803d] cursor-pointer"
-                        >
-                          + Record Monthly Savings
-                        </button>
-                        <button
-                          onClick={() => setActivePage("ingoboka")}
-                          className="w-full text-left px-3.5 py-2.5 rounded-lg border border-black/15 hover:border-[#0038a8] font-semibold text-[#0038a8] cursor-pointer"
-                        >
-                          + Record Ingoboka (2,000 RWF)
-                        </button>
-                        <button
-                          onClick={() => setActivePage("loans")}
-                          className="w-full text-left px-3.5 py-2.5 rounded-lg border border-black/15 hover:border-[#ff4500] font-semibold text-[#ff4500] cursor-pointer"
-                        >
-                          + Loan Applications (
-                          {loans.filter((l) => l.status === "PENDING").length}{" "}
-                          Pending)
-                        </button>
-                        <button
-                          onClick={() => setActivePage("repayments")}
-                          className="w-full text-left px-3.5 py-2.5 rounded-lg border border-black/15 hover:border-[#15803d] font-semibold text-[#15803d] cursor-pointer"
-                        >
-                          + Record Loan Repayment
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  3. ADMIN MEMBERS PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "members" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Register New Member
-                      </h3>
-                      <form
-                        onSubmit={handleRegisterMember}
-                        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                      >
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Full Names
-                            </label>
-                            <input
-                              type="text"
-                              value={newMemberName}
-                              onChange={(e) => setNewMemberName(e.target.value)}
-                              placeholder="e.g. Habimana Jean"
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Phone Number
-                            </label>
-                            <input
-                              type="text"
-                              value={newMemberPhone}
-                              onChange={(e) => setNewMemberPhone(e.target.value)}
-                              placeholder="e.g. 0788000000"
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Email (Optional)
-                            </label>
-                            <input
-                              type="email"
-                              value={newMemberEmail}
-                              onChange={(e) => setNewMemberEmail(e.target.value)}
-                              placeholder="member@example.com"
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Number of Ubwizigame (0 - 10)
-                            </label>
-                            <select
-                              value={newMemberUbwizigame}
-                              onChange={(e) =>
-                                setNewMemberUbwizigame(Number(e.target.value))
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            >
-                              {Array.from({ length: 11 }, (_, i) => (
-                                <option key={i} value={i}>
-                                  {i}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3 text-xs text-black space-y-1">
-                            <div>
-                              Mandatory Umugabane:{" "}
-                              <strong>10,000 RWF/month</strong> | Each
-                              Ubwizigame: <strong>10,000 RWF/month</strong>
-                            </div>
-                            <div>
-                              Ingoboka: <strong>2,000 RWF/month</strong> |
-                              Default Member Password: <strong>123</strong>
-                            </div>
-                            <div className="pt-1 text-[#15803d]">
-                              Monthly total contribution:{" "}
-                              <strong>
-                                {money(
-                                  UMUGABANE_VALUE +
-                                    newMemberUbwizigame * UBWIZIGAME_VALUE +
-                                    INGOBOKA_VALUE
-                                )}
-                              </strong>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="md:col-span-2">
-                          <button
-                            type="submit"
-                            className="bg-[#0038a8] hover:bg-[#002878] text-white font-semibold px-4 py-2 rounded-lg text-xs transition cursor-pointer"
-                          >
-                            Register Member
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Edit Member Details &amp; Ubwizigame
-                      </h3>
-                      <form
-                        onSubmit={handleUpdateMember}
-                        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                      >
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Select Member
-                            </label>
-                            <select
-                              value={editMemberId}
-                              onChange={(e) =>
-                                handleSelectEditMember(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            >
-                              <option value="">-- Choose Member --</option>
-                              {numberedMembers.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.registrationNumber} - {m.fullName}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Full Names
-                            </label>
-                            <input
-                              type="text"
-                              value={editMemberName}
-                              onChange={(e) => setEditMemberName(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Phone Number
-                            </label>
-                            <input
-                              type="text"
-                              value={editMemberPhone}
-                              onChange={(e) =>
-                                setEditMemberPhone(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Email Address
-                            </label>
-                            <input
-                              type="email"
-                              value={editMemberEmail}
-                              onChange={(e) =>
-                                setEditMemberEmail(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Number of Ubwizigame (0 - 10)
-                            </label>
-                            <select
-                              value={editMemberUbwizigame}
-                              onChange={(e) =>
-                                setEditMemberUbwizigame(Number(e.target.value))
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            >
-                              {Array.from({ length: 11 }, (_, i) => (
-                                <option key={i} value={i}>
-                                  {i}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="border border-black/15 border-l-4 border-l-[#15803d] rounded-lg p-3 text-xs text-black space-y-1">
-                            <div>
-                              Umugabane: <strong>10,000 RWF/month</strong> |
-                              Each Ubwizigame: <strong>10,000 RWF/month</strong>
-                            </div>
-                            <div>
-                              Ingoboka: <strong>2,000 RWF/month</strong> |
-                              Maximum: <strong>11 shares</strong>
-                            </div>
-                            <div className="pt-1 text-[#15803d]">
-                              Monthly total contribution:{" "}
-                              <strong>
-                                {money(
-                                  UMUGABANE_VALUE +
-                                    editMemberUbwizigame * UBWIZIGAME_VALUE +
-                                    INGOBOKA_VALUE
-                                )}
-                              </strong>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="md:col-span-2">
-                          <button
-                            type="submit"
-                            className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-4 py-2 rounded-lg text-xs transition cursor-pointer"
-                          >
-                            Update Member
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                        <h3 className="text-sm font-bold text-[#0038a8]">
-                          Registered Members
-                        </h3>
-                        <div className="relative w-full sm:w-64">
-                          <Search className="w-3.5 h-3.5 text-black/50 absolute left-3 top-2.5" />
-                          <input
-                            type="text"
-                            value={memberSearch}
-                            onChange={(e) => setMemberSearch(e.target.value)}
-                            placeholder="Search ID, name or phone..."
-                            className="w-full pl-8 pr-3 py-1.5 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Reg No.</th>
-                              <th className="py-2.5 px-3">Full Names</th>
-                              <th className="py-2.5 px-3">Phone</th>
-                              <th className="py-2.5 px-3">Umugabane</th>
-                              <th className="py-2.5 px-3">Ubwizigame</th>
-                              <th className="py-2.5 px-3">Total Shares</th>
-                              <th className="py-2.5 px-3">Monthly Saving</th>
-                              <th className="py-2.5 px-3">Ingoboka</th>
-                              <th className="py-2.5 px-3">12-Mo Limit</th>
-                              <th className="py-2.5 px-3">Total Saving</th>
-                              <th className="py-2.5 px-3">Penalties</th>
-                              <th className="py-2.5 px-3">Outstanding Loan</th>
-                              <th className="py-2.5 px-3">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {numberedMembers
-                              .filter((m) => {
-                                const q = memberSearch.toLowerCase();
-                                return (
-                                  m.registrationNumber
-                                    .toLowerCase()
-                                    .includes(q) ||
-                                  m.fullName.toLowerCase().includes(q) ||
-                                  m.phone.toLowerCase().includes(q)
-                                );
-                              })
-                              .map((m) => (
-                                <tr key={m.id} className="hover:bg-black/5">
-                                  <td className="py-2 px-3 font-medium">
-                                    {m.registrationNumber}
-                                  </td>
-                                  <td className="py-2 px-3 font-semibold">
-                                    {m.fullName}
-                                  </td>
-                                  <td className="py-2 px-3">{m.phone}</td>
-                                  <td className="py-2 px-3">
-                                    {m.umugabane || 1}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {m.ubwizigame || 0}
-                                  </td>
-                                  <td className="py-2 px-3 font-semibold">
-                                    {totalShares(m)}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(monthlySaving(m))}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(INGOBOKA_VALUE)}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(twelveMonthSaving(m))}
-                                  </td>
-                                  <td className="py-2 px-3 text-[#15803d] font-semibold">
-                                    {money(memberSavingsTotal(m.id))}
-                                  </td>
-                                  <td className="py-2 px-3 text-[#ff4500] font-semibold">
-                                    {money(memberPenaltiesTotal(m.id))}
-                                  </td>
-                                  <td className="py-2 px-3 text-[#ff4500] font-semibold">
-                                    {money(memberLoansTotal(m.id))}
-                                  </td>
-                                  <td className="py-2 px-3 space-x-1">
-                                    <button
-                                      onClick={() => handleSelectEditMember(m.id)}
-                                      className="bg-[#0038a8] hover:bg-[#002878] text-white px-2 py-1 rounded text-[11px] font-medium cursor-pointer"
-                                    >
-                                      Edit
-                                    </button>
-                                    <button
-                                      onClick={() => handleDeleteMember(m.id)}
-                                      className="bg-[#ff4500] hover:bg-[#d93b00] text-white px-2 py-1 rounded text-[11px] font-medium cursor-pointer"
-                                    >
-                                      Delete
-                                    </button>
-                                    <button
-                                      onClick={() => printMemberStatement(m.id)}
-                                      className="bg-[#15803d] hover:bg-[#166534] text-white px-2 py-1 rounded text-[11px] font-medium cursor-pointer"
-                                    >
-                                      Statement
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  4. ADMIN SAVINGS PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "savings" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Monthly Savings Contribution
-                      </h3>
-                      <form
-                        onSubmit={handleRecordSaving}
-                        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                      >
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Member
-                            </label>
-                            <select
-                              value={savingMemberId}
-                              onChange={(e) =>
-                                setSavingMemberId(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            >
-                              <option value="">Select Member</option>
-                              {numberedMembers.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.registrationNumber} - {m.fullName}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Payment Month
-                            </label>
-                            <input
-                              type="month"
-                              value={savingMonth}
-                              onChange={(e) => setSavingMonth(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Payment Date
-                            </label>
-                            <input
-                              type="date"
-                              value={savingDate}
-                              onChange={(e) => setSavingDate(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3.5 text-xs text-black leading-relaxed">
-                            Umugabane and Ubwizigame are recorded as normal
-                            savings.
-                            <br />
-                            <strong>Ingoboka is NOT included here.</strong> It
-                            is recorded separately under the Ingoboka menu.
-                          </div>
-                          <div className="border border-black/15 border-l-4 border-l-[#ff4500] rounded-lg p-3.5 text-xs text-black leading-relaxed">
-                            Payments after the 10th receive a{" "}
-                            <strong className="text-[#ff4500]">
-                              20% penalty
-                            </strong>
-                            . The penalty is recorded separately and does not
-                            increase loan eligibility.
-                          </div>
-                        </div>
-
-                        <div className="md:col-span-2">
-                          <button
-                            type="submit"
-                            className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-4 py-2 rounded-lg text-xs transition cursor-pointer"
-                          >
-                            Record Savings
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                        <h3 className="text-sm font-bold text-[#0038a8]">
-                          Contribution History
-                        </h3>
-                        <div className="relative w-full sm:w-64">
-                          <Search className="w-3.5 h-3.5 text-black/50 absolute left-3 top-2.5" />
-                          <input
-                            type="text"
-                            value={savingSearch}
-                            onChange={(e) => setSavingSearch(e.target.value)}
-                            placeholder="Search member or month..."
-                            className="w-full pl-8 pr-3 py-1.5 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Member</th>
-                              <th className="py-2.5 px-3">Month</th>
-                              <th className="py-2.5 px-3">Date</th>
-                              <th className="py-2.5 px-3">Umugabane</th>
-                              <th className="py-2.5 px-3">Ubwizigame</th>
-                              <th className="py-2.5 px-3">Normal Saving</th>
-                              <th className="py-2.5 px-3">Penalty</th>
-                              <th className="py-2.5 px-3">Total Received</th>
-                              <th className="py-2.5 px-3">Status</th>
-                              <th className="py-2.5 px-3">Receipt</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {savings
-                              .filter((s) => {
-                                const m = memberById(s.memberId);
-                                if (!m) return false;
-                                const q = savingSearch.toLowerCase();
-                                return (
-                                  m.fullName.toLowerCase().includes(q) ||
-                                  s.month.includes(q) ||
-                                  m.registrationNumber
-                                    .toLowerCase()
-                                    .includes(q)
-                                );
-                              })
-                              .map((s) => {
-                                const m = memberById(s.memberId);
-                                const late = Number(s.penalty) > 0;
-                                return (
-                                  <tr key={s.id} className="hover:bg-black/5">
-                                    <td className="py-2 px-3 font-semibold">
-                                      {m?.fullName}
-                                    </td>
-                                    <td className="py-2 px-3">{s.month}</td>
-                                    <td className="py-2 px-3">
-                                      {s.paymentDate}
-                                    </td>
-                                    <td className="py-2 px-3">{s.umugabane}</td>
-                                    <td className="py-2 px-3">
-                                      {s.ubwizigame}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {money(s.normalSaving)}
-                                    </td>
-                                    <td className="py-2 px-3 text-[#ff4500] font-semibold">
-                                      {money(s.penalty)}
-                                    </td>
-                                    <td className="py-2 px-3 font-bold">
-                                      {money(s.totalReceived)}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      <span
-                                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
-                                          late ? "bg-[#ff4500]" : "bg-[#15803d]"
-                                        }`}
-                                      >
-                                        {late ? "Late" : "On Time"}
-                                      </span>
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      <button
-                                        onClick={() => printReceipt(s)}
-                                        className="bg-[#0038a8] hover:bg-[#002878] text-white px-2.5 py-1 rounded text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                                      >
-                                        <Printer className="w-3 h-3" />
-                                        <span>Receipt</span>
-                                      </button>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  5. ADMIN INGOBOKA PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "ingoboka" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-2">
-                        Ingoboka Contribution
-                      </h3>
-                      <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3 text-xs text-black mb-4">
-                        <strong>Ingoboka = 2,000 RWF per member per month.</strong>{" "}
-                        Ingoboka is a separate fund from Umugabane,
-                        Ubwizigame, and penalties.
-                      </div>
-
-                      <form
-                        onSubmit={handleRecordIngoboka}
-                        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                      >
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Member
-                            </label>
-                            <select
-                              value={ingobokaMemberId}
-                              onChange={(e) =>
-                                setIngobokaMemberId(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            >
-                              <option value="">Select Member</option>
-                              {numberedMembers.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.registrationNumber} - {m.fullName}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Month
-                            </label>
-                            <input
-                              type="month"
-                              value={ingobokaMonth}
-                              onChange={(e) =>
-                                setIngobokaMonth(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Payment Date
-                            </label>
-                            <input
-                              type="date"
-                              value={ingobokaDate}
-                              onChange={(e) => setIngobokaDate(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Ingoboka Amount (RWF)
-                            </label>
-                            <input
-                              type="number"
-                              min={2000}
-                              value={ingobokaAmount}
-                              onChange={(e) =>
-                                setIngobokaAmount(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div className="border border-black/15 border-l-4 border-l-[#15803d] rounded-lg p-3.5 text-xs text-black">
-                            Standard Ingoboka contribution:{" "}
-                            <strong>2,000 RWF</strong>. Amounts below 2,000 RWF
-                            are blocked.
-                          </div>
-                        </div>
-
-                        <div className="md:col-span-2">
-                          <button
-                            type="submit"
-                            className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-4 py-2 rounded-lg text-xs transition cursor-pointer"
-                          >
-                            Record Ingoboka
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Ingoboka History
-                      </h3>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Member</th>
-                              <th className="py-2.5 px-3">Month</th>
-                              <th className="py-2.5 px-3">Payment Date</th>
-                              <th className="py-2.5 px-3">Expected</th>
-                              <th className="py-2.5 px-3">Amount Paid</th>
-                              <th className="py-2.5 px-3">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {ingoboka.map((i) => {
-                              const m = memberById(i.memberId);
-                              const paid = Number(i.amount) >= INGOBOKA_VALUE;
-                              return (
-                                <tr key={i.id} className="hover:bg-black/5">
-                                  <td className="py-2 px-3 font-semibold">
-                                    {m?.fullName || "Unknown"}
-                                  </td>
-                                  <td className="py-2 px-3">{i.month}</td>
-                                  <td className="py-2 px-3">{i.paymentDate}</td>
-                                  <td className="py-2 px-3">
-                                    {money(INGOBOKA_VALUE)}
-                                  </td>
-                                  <td className="py-2 px-3 font-semibold">
-                                    {money(i.amount)}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    <span
-                                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
-                                        paid ? "bg-[#15803d]" : "bg-[#ff4500]"
-                                      }`}
-                                    >
-                                      {paid ? "Paid" : "Partial"}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  6. ADMIN LOANS PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "loans" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Loan Application
-                      </h3>
-                      <form
-                        onSubmit={handleApplyLoan}
-                        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                      >
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Member
-                            </label>
-                            <select
-                              value={loanMemberId}
-                              onChange={(e) => setLoanMemberId(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            >
-                              <option value="">Select Member</option>
-                              {numberedMembers.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.registrationNumber} - {m.fullName}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Loan Amount (RWF)
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={loanAmount}
-                              onChange={(e) => setLoanAmount(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Loan Period (Months)
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={loanMonths}
-                              onChange={(e) => setLoanMonths(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Loan Purpose
-                            </label>
-                            <textarea
-                              rows={2}
-                              value={loanPurpose}
-                              onChange={(e) => setLoanPurpose(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3.5 space-y-1.5 text-xs text-black">
-                            <div>
-                              12-month saving limit:{" "}
-                              <strong>{money(calcLimit)}</strong>
-                            </div>
-                            <div>
-                              Existing outstanding loan:{" "}
-                              <strong>{money(calcExisting)}</strong>
-                            </div>
-                            <div>
-                              Available loan capacity:{" "}
-                              <strong className="text-[#15803d]">
-                                {money(calcAvailable)}
-                              </strong>
-                            </div>
-                            <div>
-                              First-month interest (2%):{" "}
-                              <strong>{money(calcFirstMonthInterest)}</strong>
-                            </div>
-                            <div>
-                              First-month estimate:{" "}
-                              <strong>
-                                {money(
-                                  (Number(loanAmount) || 0) +
-                                    calcFirstMonthInterest
-                                )}
-                              </strong>
-                            </div>
-                          </div>
-                          <div className="border border-black/15 border-l-4 border-l-[#ff4500] rounded-lg p-3.5 text-xs text-black">
-                            Loan limit is based on 12-month Umugabane +
-                            Ubwizigame savings.{" "}
-                            <strong>
-                              Ingoboka and penalties are not added to the loan
-                              limit.
-                            </strong>
-                          </div>
-                        </div>
-
-                        <div className="md:col-span-2">
-                          <button
-                            type="submit"
-                            className="bg-[#ff4500] hover:bg-[#d93b00] text-white font-semibold px-4 py-2 rounded-lg text-xs transition cursor-pointer"
-                          >
-                            Submit Loan Application
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Loan Applications
-                      </h3>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Member</th>
-                              <th className="py-2.5 px-3">Principal</th>
-                              <th className="py-2.5 px-3">Months</th>
-                              <th className="py-2.5 px-3">Rate</th>
-                              <th className="py-2.5 px-3">
-                                Accrued Interest Due
-                              </th>
-                              <th className="py-2.5 px-3">
-                                Total Current Balance
-                              </th>
-                              <th className="py-2.5 px-3">Purpose</th>
-                              <th className="py-2.5 px-3">Status</th>
-                              <th className="py-2.5 px-3">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {loans.map((loan) => {
-                              const m = memberById(loan.memberId);
-                              return (
-                                <tr key={loan.id} className="hover:bg-black/5">
-                                  <td className="py-2 px-3 font-semibold">
-                                    {m?.fullName || "Unknown"}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(loan.principal)}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {loan.months || "Flexible"}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {(
-                                      Number(loan.rate || LOAN_RATE) * 100
-                                    ).toFixed(1)}
-                                    % / mo
-                                  </td>
-                                  <td className="py-2 px-3 text-[#ff4500] font-semibold">
-                                    {money(loanInterestDue(loan))}
-                                  </td>
-                                  <td className="py-2 px-3 font-bold">
-                                    {money(
-                                      loanPrincipalBalance(loan) +
-                                        loanInterestDue(loan)
-                                    )}
-                                  </td>
-                                  <td className="py-2 px-3 max-w-xs truncate">
-                                    {loan.purpose || "-"}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    <span
-                                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
-                                        loan.status === "APPROVED" ||
-                                        loan.status === "PAID"
-                                          ? "bg-[#15803d]"
-                                          : loan.status === "PENDING"
-                                          ? "bg-[#0038a8]"
-                                          : "bg-[#ff4500]"
-                                      }`}
-                                    >
-                                      {loan.status}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 px-3 space-x-1">
-                                    {loan.status === "PENDING" && (
-                                      <>
-                                        <button
-                                          onClick={() =>
-                                            handleApproveLoan(loan.id)
-                                          }
-                                          className="bg-[#15803d] hover:bg-[#166534] text-white px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
-                                        >
-                                          Approve
-                                        </button>
-                                        <button
-                                          onClick={() =>
-                                            handleRejectLoan(loan.id)
-                                          }
-                                          className="bg-[#ff4500] hover:bg-[#d93b00] text-white px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
-                                        >
-                                          Reject
-                                        </button>
-                                      </>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  7. ADMIN REPAYMENTS PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "repayments" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Loan Repayment – Capital and Interest Separately
-                      </h3>
-
-                      <form onSubmit={handleMakeRepayment} className="space-y-3">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Active Loan
-                          </label>
-                          <select
-                            value={repaymentLoanId}
-                            onChange={(e) => setRepaymentLoanId(e.target.value)}
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          >
-                            <option value="">Select Loan</option>
-                            {loans
-                              .filter((l) => l.status === "APPROVED")
-                              .map((l) => {
-                                const m = memberById(l.memberId);
-                                const p = loanPrincipalBalance(l);
-                                const i = loanInterestDue(l);
-                                if (p <= 0 && i <= 0) return null;
-                                return (
-                                  <option key={l.id} value={l.id}>
-                                    {m?.registrationNumber} ({m?.fullName}) –
-                                    Capital {money(p)}; Interest due {money(i)}
-                                  </option>
-                                );
-                              })}
-                          </select>
-                        </div>
-
-                        {selectedRepaymentLoan && (
-                          <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-black">
-                            <div>
-                              <span className="text-black/60 block">
-                                Outstanding Capital:
-                              </span>
-                              <strong>
-                                {money(
-                                  loanPrincipalBalance(selectedRepaymentLoan)
-                                )}
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-black/60 block">
-                                Accrued Interest Due:
-                              </span>
-                              <strong className="text-[#ff4500]">
-                                {money(loanInterestDue(selectedRepaymentLoan))}
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-black/60 block">
-                                Monthly Interest (2%):
-                              </span>
-                              <strong>
-                                {money(
-                                  monthlyInterestOnBalance(
-                                    selectedRepaymentLoan
-                                  )
-                                )}
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-black/60 block">
-                                Total Current Balance:
-                              </span>
-                              <strong className="text-[#0038a8]">
-                                {money(
-                                  loanPrincipalBalance(selectedRepaymentLoan) +
-                                    loanInterestDue(selectedRepaymentLoan)
-                                )}
-                              </strong>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Principal / Capital Installment (RWF)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              step={1}
-                              value={repaymentPrincipal}
-                              onChange={(e) =>
-                                setRepaymentPrincipal(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Interest Installment (RWF)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              step={1}
-                              value={repaymentInterest}
-                              onChange={(e) =>
-                                setRepaymentInterest(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Payment Date
-                            </label>
-                            <input
-                              type="date"
-                              value={repaymentDate}
-                              onChange={(e) => setRepaymentDate(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <p className="text-[11px] text-black/70">
-                          Record capital and interest paid separately on each
-                          date. Interest is calculated monthly at 2% on
-                          outstanding principal.
-                        </p>
-
-                        <button
-                          type="submit"
-                          className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-4 py-2 rounded-lg text-xs transition cursor-pointer"
-                        >
-                          Record Separate Repayment
-                        </button>
-                      </form>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Loan Balances and Repayment Summary
-                      </h3>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Member</th>
-                              <th className="py-2.5 px-3">Original Principal</th>
-                              <th className="py-2.5 px-3">Principal Paid</th>
-                              <th className="py-2.5 px-3">Principal Balance</th>
-                              <th className="py-2.5 px-3">Interest Accrued</th>
-                              <th className="py-2.5 px-3">Interest Paid</th>
-                              <th className="py-2.5 px-3">Interest Due</th>
-                              <th className="py-2.5 px-3">
-                                Monthly Interest Now
-                              </th>
-                              <th className="py-2.5 px-3">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {loans
-                              .filter(
-                                (l) =>
-                                  l.status === "APPROVED" || l.status === "PAID"
-                              )
-                              .map((l) => {
-                                const m = memberById(l.memberId);
-                                const pp = loanPrincipalPaid(l.id);
-                                const pb = loanPrincipalBalance(l);
-                                const ia = loanInterestAccrued(l);
-                                const ip = repaymentInterestPaid(l.id);
-                                const id = loanInterestDue(l);
-                                const monthly = monthlyInterestOnBalance(l);
-                                const isPaid = pb <= 0.001 && id <= 0.001;
-                                return (
-                                  <tr key={l.id} className="hover:bg-black/5">
-                                    <td className="py-2 px-3 font-semibold">
-                                      {m?.fullName || "Unknown"}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {money(l.principal)}
-                                    </td>
-                                    <td className="py-2 px-3 text-[#15803d]">
-                                      {money(pp)}
-                                    </td>
-                                    <td className="py-2 px-3 font-semibold">
-                                      {money(pb)}
-                                    </td>
-                                    <td className="py-2 px-3">{money(ia)}</td>
-                                    <td className="py-2 px-3 text-[#15803d]">
-                                      {money(ip)}
-                                    </td>
-                                    <td className="py-2 px-3 text-[#ff4500] font-semibold">
-                                      {money(id)}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {money(monthly)}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      <span
-                                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
-                                          isPaid
-                                            ? "bg-[#15803d]"
-                                            : "bg-[#ff4500]"
-                                        }`}
-                                      >
-                                        {isPaid ? "PAID" : "ACTIVE"}
-                                      </span>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Individual Repayment Transactions
-                      </h3>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Date</th>
-                              <th className="py-2.5 px-3">Member</th>
-                              <th className="py-2.5 px-3">Reg No.</th>
-                              <th className="py-2.5 px-3">Capital Paid</th>
-                              <th className="py-2.5 px-3">Interest Paid</th>
-                              <th className="py-2.5 px-3">Total Paid</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {[...repayments]
-                              .sort((a, b) => dbaDate(b.date) - dbaDate(a.date))
-                              .map((r) => {
-                                const l = loans.find(
-                                  (x) => Number(x.id) === Number(r.loanId)
-                                );
-                                const m = l && memberById(l.memberId);
-                                const cap = Number(
-                                  r.principalPaid ?? r.amount ?? 0
-                                );
-                                const int = Number(r.interestPaid || 0);
-                                return (
-                                  <tr key={r.id} className="hover:bg-black/5">
-                                    <td className="py-2 px-3">
-                                      {dbaDate(r.date).toLocaleDateString()}
-                                    </td>
-                                    <td className="py-2 px-3 font-semibold">
-                                      {m?.fullName || "Unknown"}
-                                    </td>
-                                    <td className="py-2 px-3">
-                                      {m?.registrationNumber || "-"}
-                                    </td>
-                                    <td className="py-2 px-3">{money(cap)}</td>
-                                    <td className="py-2 px-3">{money(int)}</td>
-                                    <td className="py-2 px-3 font-bold">
-                                      {money(cap + int)}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  8. ADMIN EXPENSES PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "expenses" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-2">
-                        Expenses Management
-                      </h3>
-                      <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3 text-xs text-black mb-4">
-                        All expenses are recorded separately from member
-                        savings, Ingoboka and penalties. Categories:{" "}
-                        <strong>
-                          Guhemba, Gutwerera, Gutabara, Bank charges.
-                        </strong>
-                      </div>
-
-                      <form
-                        onSubmit={handleRecordExpense}
-                        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                      >
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Expense Category
-                            </label>
-                            <select
-                              value={expenseCategory}
-                              onChange={(e) =>
-                                setExpenseCategory(e.target.value)
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            >
-                              <option value="Guhemba">Guhemba</option>
-                              <option value="Gutwerera">Gutwerera</option>
-                              <option value="Gutabara">Gutabara</option>
-                              <option value="Bank charges">Bank charges</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Amount (RWF)
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={expenseAmount}
-                              onChange={(e) => setExpenseAmount(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Date
-                            </label>
-                            <input
-                              type="date"
-                              value={expenseDate}
-                              onChange={(e) => setExpenseDate(e.target.value)}
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Description / Reason
-                            </label>
-                            <textarea
-                              rows={3}
-                              value={expenseDescription}
-                              onChange={(e) =>
-                                setExpenseDescription(e.target.value)
-                              }
-                              placeholder="Explain the expense..."
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div className="border border-black/15 border-l-4 border-l-[#ff4500] rounded-lg p-3 text-xs text-black">
-                            <strong>Accounting rule:</strong> Expenses reduce the
-                            available tontine fund but do not reduce a
-                            member&apos;s recorded savings.
-                          </div>
-                        </div>
-
-                        <div className="md:col-span-2">
-                          <button
-                            type="submit"
-                            className="bg-[#ff4500] hover:bg-[#d93b00] text-white font-semibold px-4 py-2 rounded-lg text-xs transition cursor-pointer"
-                          >
-                            Record Expense
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-
-                    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                      <div className="xl:col-span-8 bg-white border border-black/15 rounded-xl p-5">
-                        <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                          Expense History
-                        </h3>
-                        <div className="overflow-x-auto border border-black/15 rounded-lg">
-                          <table className="w-full text-left border-collapse whitespace-nowrap">
-                            <thead>
-                              <tr className="bg-[#0038a8] text-white text-[11px]">
-                                <th className="py-2.5 px-3">Date</th>
-                                <th className="py-2.5 px-3">Category</th>
-                                <th className="py-2.5 px-3">Description</th>
-                                <th className="py-2.5 px-3">Amount</th>
-                                <th className="py-2.5 px-3">Recorded By</th>
-                                <th className="py-2.5 px-3">Action</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-black/10">
-                              {expenses.map((e) => (
-                                <tr key={e.id} className="hover:bg-black/5">
-                                  <td className="py-2 px-3">{e.date}</td>
-                                  <td className="py-2 px-3 font-semibold">
-                                    {e.category}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {e.description || "-"}
-                                  </td>
-                                  <td className="py-2 px-3 text-[#ff4500] font-semibold">
-                                    {money(e.amount)}
-                                  </td>
-                                  <td className="py-2 px-3">{e.recordedBy}</td>
-                                  <td className="py-2 px-3">
-                                    <button
-                                      onClick={() => handleDeleteExpense(e.id)}
-                                      className="bg-[#ff4500] hover:bg-[#d93b00] text-white px-2.5 py-1 rounded text-[11px] cursor-pointer"
-                                    >
-                                      Delete
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-
-                      <div className="xl:col-span-4 bg-white border border-black/15 rounded-xl p-5">
-                        <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                          Expense Summary
-                        </h3>
-                        <table className="w-full text-left border-collapse">
-                          <tbody className="divide-y divide-black/10">
-                            {[
-                              "Guhemba",
-                              "Gutwerera",
-                              "Gutabara",
-                              "Bank charges",
-                            ].map((cat) => (
-                              <tr key={cat}>
-                                <td className="py-2 text-black/80">{cat}</td>
-                                <td className="py-2 font-semibold text-right">
-                                  {money(
-                                    expenses
-                                      .filter((e) => e.category === cat)
-                                      .reduce(
-                                        (a, e) => a + Number(e.amount || 0),
-                                        0
-                                      )
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                            <tr className="border-t-2 border-black/20">
-                              <td className="py-2.5 font-bold text-[#ff4500]">
-                                Total Expenses
-                              </td>
-                              <td className="py-2.5 font-bold text-right text-[#ff4500]">
-                                {money(dashboardStats.totalExp)}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  9. ADMIN REPORTS PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "reports" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Financial Reports
-                      </h3>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Report Type
-                          </label>
-                          <select
-                            value={reportType}
-                            onChange={(e) => setReportType(e.target.value)}
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          >
-                            <option value="monthly">Monthly Report</option>
-                            <option value="annual">
-                              Annual Financial Report
-                            </option>
-                            <option value="members">Member Report</option>
-                            <option value="loans">Loan Report</option>
-                            <option value="penalties">Penalty Report</option>
-                            <option value="ingoboka">Ingoboka Report</option>
-                            <option value="expenses">Expense Report</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Year
-                          </label>
-                          <input
-                            type="number"
-                            value={reportYear}
-                            onChange={(e) => setReportYear(e.target.value)}
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() =>
-                              setGeneratedReport({
-                                type: reportType,
-                                year: String(reportYear),
-                              })
-                            }
-                            className="bg-[#0038a8] hover:bg-[#002878] text-white font-semibold px-3.5 py-2 rounded-lg text-xs cursor-pointer"
-                          >
-                            Generate Report
-                          </button>
-                          <button
-                            onClick={exportCsvDatabase}
-                            className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-3.5 py-2 rounded-lg text-xs cursor-pointer"
-                          >
-                            Export CSV
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {generatedReport && (
-                      <div className="bg-white border border-black/15 rounded-xl p-5">
-                        {generatedReport.type === "monthly" && (
-                          <>
-                            <h4 className="text-sm font-bold text-[#0038a8] mb-3">
-                              Monthly Financial Report — {generatedReport.year}
-                            </h4>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                              {Array.from({ length: 12 }, (_, i) => {
-                                const key = `${generatedReport.year}-${String(
-                                  i + 1
-                                ).padStart(2, "0")}`;
-                                const sav = savings
-                                  .filter((s) => s.month === key)
-                                  .reduce(
-                                    (a, s) => a + Number(s.normalSaving || 0),
-                                    0
-                                  );
-                                const ing = ingoboka
-                                  .filter((x) => x.month === key)
-                                  .reduce(
-                                    (a, x) => a + Number(x.amount || 0),
-                                    0
-                                  );
-                                const pen = savings
-                                  .filter((s) => s.month === key)
-                                  .reduce(
-                                    (a, s) => a + Number(s.penalty || 0),
-                                    0
-                                  );
-                                const exp = expenses
-                                  .filter((e) => e.date.startsWith(key))
-                                  .reduce(
-                                    (a, e) => a + Number(e.amount || 0),
-                                    0
-                                  );
-                                return (
-                                  <div
-                                    key={key}
-                                    className="border border-black/15 rounded-lg p-3.5 space-y-1"
-                                  >
-                                    <div className="font-bold text-[#0038a8]">
-                                      {key}
-                                    </div>
-                                    <div className="text-[#15803d]">
-                                      Savings: {money(sav)}
-                                    </div>
-                                    <div>Ingoboka: {money(ing)}</div>
-                                    <div className="text-[#ff4500]">
-                                      Penalties: {money(pen)}
-                                    </div>
-                                    <div className="text-[#ff4500]">
-                                      Expenses: {money(exp)}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </>
-                        )}
-
-                        {generatedReport.type === "annual" && (
-                          <>
-                            <h4 className="text-sm font-bold text-[#0038a8] mb-3">
-                              Annual Financial Report — {generatedReport.year}
-                            </h4>
-                            <table className="w-full max-w-lg text-left border-collapse border border-black/15">
-                              <tbody className="divide-y divide-black/10">
-                                <tr>
-                                  <td className="p-2.5">Total Savings</td>
-                                  <td className="p-2.5 font-semibold text-[#15803d]">
-                                    {money(
-                                      savings
-                                        .filter((s) =>
-                                          s.month.startsWith(
-                                            generatedReport.year
-                                          )
-                                        )
-                                        .reduce(
-                                          (a, s) =>
-                                            a + Number(s.normalSaving || 0),
-                                          0
-                                        )
-                                    )}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="p-2.5">Total Ingoboka</td>
-                                  <td className="p-2.5 font-semibold">
-                                    {money(
-                                      ingoboka
-                                        .filter((i) =>
-                                          i.month.startsWith(
-                                            generatedReport.year
-                                          )
-                                        )
-                                        .reduce(
-                                          (a, i) => a + Number(i.amount || 0),
-                                          0
-                                        )
-                                    )}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="p-2.5">Total Penalties</td>
-                                  <td className="p-2.5 font-semibold text-[#ff4500]">
-                                    {money(
-                                      savings
-                                        .filter((s) =>
-                                          s.month.startsWith(
-                                            generatedReport.year
-                                          )
-                                        )
-                                        .reduce(
-                                          (a, s) => a + Number(s.penalty || 0),
-                                          0
-                                        )
-                                    )}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="p-2.5">Loans Issued</td>
-                                  <td className="p-2.5 font-semibold">
-                                    {money(
-                                      loans
-                                        .filter(
-                                          (l) =>
-                                            l.applicationDate &&
-                                            l.applicationDate.startsWith(
-                                              generatedReport.year
-                                            )
-                                        )
-                                        .reduce(
-                                          (a, l) =>
-                                            a + Number(l.principal || 0),
-                                          0
-                                        )
-                                    )}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="p-2.5">Total Expenses</td>
-                                  <td className="p-2.5 font-semibold text-[#ff4500]">
-                                    {money(
-                                      expenses
-                                        .filter((e) =>
-                                          e.date.startsWith(
-                                            generatedReport.year
-                                          )
-                                        )
-                                        .reduce(
-                                          (a, e) => a + Number(e.amount || 0),
-                                          0
-                                        )
-                                    )}
-                                  </td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          </>
-                        )}
-
-                        {generatedReport.type === "members" && (
-                          <>
-                            <h4 className="text-sm font-bold text-[#0038a8] mb-3">
-                              Member Report
-                            </h4>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                              {numberedMembers.map((m) => (
-                                <div
-                                  key={m.id}
-                                  className="border border-black/15 rounded-lg p-3.5 space-y-1"
-                                >
-                                  <div className="font-bold text-[#0038a8]">
-                                    {m.fullName}
-                                  </div>
-                                  <div className="text-black/70">
-                                    {m.registrationNumber} • {m.phone}
-                                  </div>
-                                  <div>
-                                    Umugabane: 1 | Ubwizigame: {m.ubwizigame}
-                                  </div>
-                                  <div className="text-[#15803d]">
-                                    Savings: {money(memberSavingsTotal(m.id))}
-                                  </div>
-                                  <div>
-                                    Ingoboka: {money(memberIngobokaTotal(m.id))}
-                                  </div>
-                                  <div className="text-[#ff4500]">
-                                    Penalties:{" "}
-                                    {money(memberPenaltiesTotal(m.id))}
-                                  </div>
-                                  <div className="font-semibold text-[#ff4500]">
-                                    Outstanding Loan:{" "}
-                                    {money(memberLoansTotal(m.id))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </>
-                        )}
-
-                        {generatedReport.type === "loans" && (
-                          <>
-                            <h4 className="text-sm font-bold text-[#0038a8] mb-3">
-                              Loan Report
-                            </h4>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                              {loans.map((l) => {
-                                const m = memberById(l.memberId);
-                                return (
-                                  <div
-                                    key={l.id}
-                                    className="border border-black/15 rounded-lg p-3.5 space-y-1"
-                                  >
-                                    <div className="font-bold text-[#0038a8]">
-                                      {m?.fullName}
-                                    </div>
-                                    <div>Principal: {money(l.principal)}</div>
-                                    <div className="text-[#ff4500]">
-                                      Accrued Interest Due:{" "}
-                                      {money(loanInterestDue(l))}
-                                    </div>
-                                    <div>
-                                      Balance:{" "}
-                                      {money(
-                                        loanPrincipalBalance(l) +
-                                          loanInterestDue(l)
-                                      )}
-                                    </div>
-                                    <div>Status: {l.status}</div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </>
-                        )}
-
-                        {generatedReport.type === "penalties" && (
-                          <>
-                            <h4 className="text-sm font-bold text-[#0038a8] mb-2">
-                              Penalty Report — Total:{" "}
-                              {money(dashboardStats.totalPen)}
-                            </h4>
-                            <table className="w-full text-left border-collapse border border-black/15">
-                              <thead>
-                                <tr className="bg-[#0038a8] text-white text-[11px]">
-                                  <th className="p-2.5">Member</th>
-                                  <th className="p-2.5">Month</th>
-                                  <th className="p-2.5">Date</th>
-                                  <th className="p-2.5">Saving</th>
-                                  <th className="p-2.5">Penalty</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-black/10">
-                                {savings
-                                  .filter((s) => Number(s.penalty) > 0)
-                                  .map((s) => (
-                                    <tr key={s.id}>
-                                      <td className="p-2.5">
-                                        {memberById(s.memberId)?.fullName}
-                                      </td>
-                                      <td className="p-2.5">{s.month}</td>
-                                      <td className="p-2.5">
-                                        {s.paymentDate}
-                                      </td>
-                                      <td className="p-2.5">
-                                        {money(s.normalSaving)}
-                                      </td>
-                                      <td className="p-2.5 font-bold text-[#ff4500]">
-                                        {money(s.penalty)}
-                                      </td>
-                                    </tr>
-                                  ))}
-                              </tbody>
-                            </table>
-                          </>
-                        )}
-
-                        {generatedReport.type === "ingoboka" && (
-                          <>
-                            <h4 className="text-sm font-bold text-[#0038a8] mb-2">
-                              Ingoboka Report — Total:{" "}
-                              {money(dashboardStats.totalIng)}
-                            </h4>
-                            <table className="w-full text-left border-collapse border border-black/15">
-                              <thead>
-                                <tr className="bg-[#0038a8] text-white text-[11px]">
-                                  <th className="p-2.5">Member</th>
-                                  <th className="p-2.5">Month</th>
-                                  <th className="p-2.5">Date</th>
-                                  <th className="p-2.5">Amount</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-black/10">
-                                {ingoboka.map((i) => (
-                                  <tr key={i.id}>
-                                    <td className="p-2.5">
-                                      {memberById(i.memberId)?.fullName}
-                                    </td>
-                                    <td className="p-2.5">{i.month}</td>
-                                    <td className="p-2.5">{i.paymentDate}</td>
-                                    <td className="p-2.5 font-semibold">
-                                      {money(i.amount)}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </>
-                        )}
-
-                        {generatedReport.type === "expenses" && (
-                          <>
-                            <h4 className="text-sm font-bold text-[#0038a8] mb-2">
-                              Expense Report
-                            </h4>
-                            <table className="w-full max-w-md text-left border-collapse border border-black/15">
-                              <thead>
-                                <tr className="bg-[#0038a8] text-white text-[11px]">
-                                  <th className="p-2.5">Category</th>
-                                  <th className="p-2.5">Amount</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-black/10">
-                                {[
-                                  "Guhemba",
-                                  "Gutwerera",
-                                  "Gutabara",
-                                  "Bank charges",
-                                ].map((cat) => (
-                                  <tr key={cat}>
-                                    <td className="p-2.5">{cat}</td>
-                                    <td className="p-2.5 font-semibold">
-                                      {money(
-                                        expenses
-                                          .filter((e) => e.category === cat)
-                                          .reduce(
-                                            (a, e) => a + Number(e.amount || 0),
-                                            0
-                                          )
-                                      )}
-                                    </td>
-                                  </tr>
-                                ))}
-                                <tr className="font-bold text-[#ff4500]">
-                                  <td className="p-2.5">Total</td>
-                                  <td className="p-2.5">
-                                    {money(dashboardStats.totalExp)}
-                                  </td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-              {/* =====================================================
-                  10. ADMIN DATABASE PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "database" && (
-                  <div className="space-y-5">
-                    <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3.5 text-xs text-black">
-                      Records are stored persistently in browser localStorage.
-                      Always maintain regular JSON or CSV backups.
-                    </div>
-
-                    <div className="flex flex-wrap gap-3">
-                      <button
-                        onClick={exportCsvDatabase}
-                        className="bg-[#0038a8] hover:bg-[#002878] text-white font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <FileSpreadsheet className="w-4 h-4" />
-                        <span>Export Complete Excel / CSV</span>
-                      </button>
-
-                      <button
-                        onClick={backupDatabase}
-                        className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <Download className="w-4 h-4" />
-                        <span>Backup Database (.JSON)</span>
-                      </button>
-
-                      <button
-                        onClick={emailReport}
-                        className="bg-[#0038a8] hover:bg-[#002878] text-white font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <Mail className="w-4 h-4" />
-                        <span>Prepare Email Report</span>
-                      </button>
-
-                      <button
-                        onClick={clearDatabase}
-                        className="bg-[#ff4500] hover:bg-[#d93b00] text-white font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        <span>Reset All Database</span>
-                      </button>
-                    </div>
-
-                    <div className="border-t border-black/10 pt-4 max-w-md">
-                      <label className="block text-[11px] font-bold text-black mb-1.5">
-                        Restore Backup (.JSON file)
-                      </label>
-                      <input
-                        type="file"
-                        accept=".json"
-                        onChange={restoreDatabase}
-                        className="w-full text-xs text-black file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-[#0038a8] file:text-white hover:file:bg-[#002878]"
-                      />
-                    </div>
-
-                    <div className="border border-black/15 border-l-4 border-l-[#ff4500] rounded-lg p-3.5 text-black text-[11px]">
-                      <strong>Treasurer Email:</strong> lendat2006@gmail.com —
-                      Preparing an email report exports the spreadsheet and opens
-                      your default email client.
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  11. ADMIN USERS PAGE
-              ===================================================== */}
-              {currentUser?.role === "Administrator" &&
-                activePage === "users" && (
-                  <div className="space-y-6">
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Administrator Accounts
-                      </h3>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Username</th>
-                              <th className="py-2.5 px-3">Role</th>
-                              <th className="py-2.5 px-3">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {adminUsers.map((u) => (
-                              <tr key={u.id}>
-                                <td className="py-2 px-3 font-semibold">
-                                  {u.username}
-                                </td>
-                                <td className="py-2 px-3">{u.role}</td>
-                                <td className="py-2 px-3">
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#15803d] text-white">
-                                    Active
-                                  </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-5">
-                      <h3 className="text-sm font-bold text-[#0038a8] mb-1">
-                        Member Platform Login Accounts
-                      </h3>
-                      <p className="text-[11px] text-black/70 mb-3">
-                        Use Generate New Password when a member forgets their
-                        password.
-                      </p>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Account ID</th>
-                              <th className="py-2.5 px-3">Full Names</th>
-                              <th className="py-2.5 px-3">Phone</th>
-                              <th className="py-2.5 px-3">Current Password</th>
-                              <th className="py-2.5 px-3">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {numberedMembers.map((m) => (
-                              <tr key={m.id} className="hover:bg-black/5">
-                                <td className="py-2 px-3 font-medium">
-                                  {m.registrationNumber}
-                                </td>
-                                <td className="py-2 px-3 font-semibold">
-                                  {m.fullName}
-                                </td>
-                                <td className="py-2 px-3">{m.phone}</td>
-                                <td className="py-2 px-3 font-mono">
-                                  {m.password}
-                                </td>
-                                <td className="py-2 px-3">
-                                  <button
-                                    onClick={() =>
-                                      handleResetMemberPassword(m.id)
-                                    }
-                                    className="bg-[#ff4500] hover:bg-[#d93b00] text-white px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
-                                  >
-                                    Generate New Password
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  12. MEMBER PORTAL: AHABANZA (HOME)
-              ===================================================== */}
-              {currentUser?.role === "Member" &&
-                activePage === "memberHome" &&
-                currentMember && (
-                  <div className="space-y-6">
-                    <div className="bg-[#0038a8] text-white rounded-xl p-5 flex items-center justify-between gap-4 border-b-4 border-[#15803d]">
-                      <div>
-                        <h3 className="text-base font-bold">
-                          DUFASHANYE BAREZI AGAHENEREZO
-                        </h3>
-                        <p className="text-xs text-white/90 mt-1">
-                          Murakaza neza muri DBA,{" "}
-                          <strong>{currentMember.fullName}</strong>. Ubufatanye,
-                          ubwizigame n&apos;iterambere rirambye.
-                        </p>
-                      </div>
-                      <img
-                        src={LOGO_SVG}
-                        alt="DBA Logo"
-                        className="w-12 h-12 object-contain bg-white rounded-lg p-1 shrink-0"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="bg-white border border-black/15 rounded-xl p-4">
-                        <h4 className="text-xs font-bold text-[#0038a8] mb-2">
-                          Hindura ijambo ry&apos;ibanga / Change Password
-                        </h4>
-                        <form
-                          onSubmit={handleChangeMemberPassword}
-                          className="space-y-2.5"
-                        >
-                          <div className="grid grid-cols-2 gap-2">
-                            <input
-                              type="password"
-                              value={memberNewPassword}
-                              onChange={(e) =>
-                                setMemberNewPassword(e.target.value)
-                              }
-                              placeholder="New password (min 6 chars)"
-                              className="w-full px-3 py-1.5 border border-black/25 rounded-lg text-xs"
-                            />
-                            <input
-                              type="password"
-                              value={memberConfirmPassword}
-                              onChange={(e) =>
-                                setMemberConfirmPassword(e.target.value)
-                              }
-                              placeholder="Confirm password"
-                              className="w-full px-3 py-1.5 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <button
-                            type="submit"
-                            className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-3.5 py-1.5 rounded-lg text-xs cursor-pointer"
-                          >
-                            Save New Password
-                          </button>
-                        </form>
-                      </div>
-
-                      <div className="bg-white border border-black/15 rounded-xl p-4 flex flex-col justify-between">
-                        <div>
-                          <h4 className="text-xs font-bold text-[#0038a8] mb-1">
-                            Kwiyandikisha / Registration Profile
-                          </h4>
-                          <p className="text-black/75">
-                            Complete or update your financial membership details,
-                            address, next of kin and passport photo.
-                          </p>
-                        </div>
-                        <div className="mt-3">
-                          <button
-                            onClick={() => setActivePage("memberRegistration")}
-                            className="bg-[#0038a8] hover:bg-[#002878] text-white font-semibold px-3.5 py-1.5 rounded-lg text-xs cursor-pointer"
-                          >
-                            Open Registration Form
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="bg-white border border-black/15 border-l-4 border-l-[#15803d] rounded-xl p-4">
-                        <h4 className="text-xs font-bold text-[#15803d] uppercase mb-1">
-                          Vision / Icyerekezo
-                        </h4>
-                        <p className="text-black/80">
-                          To promote a culture of saving, mutual support,
-                          financial discipline and sustainable development among
-                          members.
-                        </p>
-                      </div>
-                      <div className="bg-white border border-black/15 border-l-4 border-l-[#0038a8] rounded-xl p-4">
-                        <h4 className="text-xs font-bold text-[#0038a8] uppercase mb-1">
-                          Mission / Intego
-                        </h4>
-                        <p className="text-black/80">
-                          To bring members together through regular
-                          contributions, responsible lending and transparent
-                          management of shared financial resources.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
-                      {[
-                        {
-                          label: "Umugabane",
-                          val: currentMember.umugabane || 1,
-                        },
-                        {
-                          label: "Ubwizigame",
-                          val: currentMember.ubwizigame || 0,
-                        },
-                        {
-                          label: "Total Shares",
-                          val: totalShares(currentMember),
-                        },
-                        {
-                          label: "Total Savings",
-                          val: money(memberSavingsTotal(currentMember.id)),
-                        },
-                        {
-                          label: "Ingoboka",
-                          val: money(memberIngobokaTotal(currentMember.id)),
-                        },
-                        {
-                          label: "Penalties",
-                          val: money(memberPenaltiesTotal(currentMember.id)),
-                        },
-                        {
-                          label: "Outstanding Loan (Principal)",
-                          val: money(memberPrincipalBalance(currentMember.id)),
-                        },
-                        {
-                          label: "Monthly Interest Due (2%)",
-                          val: money(memberMonthlyInterestDue(currentMember.id)),
-                        },
-                        {
-                          label: "Accrued Interest Due",
-                          val: money(memberAccruedInterestDue(currentMember.id)),
-                        },
-                        {
-                          label: "Total Contributions in DBA",
-                          val: money(
-                            memberSavingsTotal(currentMember.id) +
-                              memberIngobokaTotal(currentMember.id)
-                          ),
-                        },
-                        {
-                          label: "Net Position",
-                          val: money(
-                            memberSavingsTotal(currentMember.id) +
-                              memberIngobokaTotal(currentMember.id) -
-                              memberPrincipalBalance(currentMember.id)
-                          ),
-                        },
-                        {
-                          label: "Membership Since",
-                          val:
-                            currentMember.adherenceMonth ||
-                            (currentMember.registered || "").slice(0, 7) ||
-                            "-",
-                        },
-                      ].map((c, idx) => (
-                        <div
-                          key={idx}
-                          className="bg-white border border-black/15 border-l-4 border-l-[#0038a8] rounded-xl p-3.5"
-                        >
-                          <span className="text-[11px] text-black/70 font-medium">
-                            {c.label}
-                          </span>
-                          <p className="text-sm font-bold text-black mt-1">
-                            {c.val}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-4">
-                      <h4 className="text-sm font-bold text-[#0038a8] mb-1">
-                        My Cumulative Financial Progress / Imibare y&apos;Imari
-                        Yanjye
-                      </h4>
-                      <p className="text-[11px] text-black/70 mb-3">
-                        Cumulative savings and Ingoboka progression across
-                        recorded months.
-                      </p>
-                      {memberTimeline.length === 0 ? (
-                        <div className="text-black/50 py-4 text-center">
-                          No monthly contribution records found yet.
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {memberTimeline.map((row) => {
-                            const maxCum = Math.max(
-                              ...memberTimeline.map((r) => r.cumulative),
-                              10000
-                            );
-                            const pct = Math.min(
-                              100,
-                              Math.round((row.cumulative / maxCum) * 100)
-                            );
-                            return (
-                              <div
-                                key={row.month}
-                                className="flex items-center gap-2 text-[11px]"
-                              >
-                                <span className="w-16 font-semibold text-black">
-                                  {row.month}
-                                </span>
-                                <div className="flex-1 bg-black/10 rounded-full h-3 overflow-hidden">
-                                  <div
-                                    style={{ width: `${pct}%` }}
-                                    className="bg-[#15803d] h-full transition-all"
-                                  />
-                                </div>
-                                <span className="w-28 text-right font-semibold text-black">
-                                  {money(row.cumulative)}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-4">
-                      <h4 className="text-sm font-bold text-[#0038a8] mb-3">
-                        My Financial Records / Inyandiko z&apos;Imari Yanjye
-                      </h4>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Month</th>
-                              <th className="py-2.5 px-3">
-                                Umugabane + Ubwizigame
-                              </th>
-                              <th className="py-2.5 px-3">Ingoboka</th>
-                              <th className="py-2.5 px-3">Penalties</th>
-                              <th className="py-2.5 px-3">
-                                Loan Principal Paid
-                              </th>
-                              <th className="py-2.5 px-3">Interest Paid</th>
-                              <th className="py-2.5 px-3">
-                                Cumulative Contributions
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {memberTimeline.length === 0 ? (
-                              <tr>
-                                <td
-                                  colSpan={7}
-                                  className="py-4 px-3 text-center text-black/50"
-                                >
-                                  No financial transactions recorded yet.
-                                </td>
-                              </tr>
-                            ) : (
-                              memberTimeline.map((row) => (
-                                <tr key={row.month} className="hover:bg-black/5">
-                                  <td className="py-2 px-3 font-semibold">
-                                    {row.month}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(row.sav)}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(row.ing)}
-                                  </td>
-                                  <td className="py-2 px-3 text-[#ff4500]">
-                                    {money(row.pen)}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(row.pPaid)}
-                                  </td>
-                                  <td className="py-2 px-3">
-                                    {money(row.iPaid)}
-                                  </td>
-                                  <td className="py-2 px-3 font-bold text-[#15803d]">
-                                    {money(row.cumulative)}
-                                  </td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
-                    <div className="bg-white border border-black/15 rounded-xl p-4">
-                      <h4 className="text-sm font-bold text-[#0038a8] mb-2">
-                        Amakuru y&apos;Umunyamuryango / My Membership Details
-                      </h4>
-                      <div className="border border-black/15 rounded-lg p-3.5 flex flex-col sm:flex-row items-start gap-4">
-                        {currentMember.passportPhoto && (
-                          <img
-                            src={currentMember.passportPhoto}
-                            alt="Passport"
-                            className="w-20 h-24 object-cover rounded border border-black/20 shrink-0"
-                          />
-                        )}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-black w-full">
-                          <div>
-                            <strong>Full Name:</strong> {currentMember.fullName}
-                          </div>
-                          <div>
-                            <strong>Registration No:</strong>{" "}
-                            {currentMember.registrationNumber}
-                          </div>
-                          <div>
-                            <strong>Phone:</strong> {currentMember.phone}
-                          </div>
-                          <div>
-                            <strong>Email:</strong> {currentMember.email || "-"}
-                          </div>
-                          <div>
-                            <strong>National ID:</strong>{" "}
-                            {currentMember.nationalId || "-"}
-                          </div>
-                          <div>
-                            <strong>Adherence Month:</strong>{" "}
-                            {currentMember.adherenceMonth || "-"}
-                          </div>
-                          <div className="sm:col-span-2">
-                            <strong>Address:</strong>{" "}
-                            {[
-                              currentMember.address?.district,
-                              currentMember.address?.sector,
-                              currentMember.address?.cell,
-                              currentMember.address?.village,
-                            ]
-                              .filter(Boolean)
-                              .join(", ") || "-"}
-                          </div>
-                          <div className="sm:col-span-2">
-                            <strong>Next of Kin:</strong>{" "}
-                            {currentMember.nextOfKin?.fullName
-                              ? `${currentMember.nextOfKin.fullName} (${
-                                  currentMember.nextOfKin.relationship || "-"
-                                }) — ${currentMember.nextOfKin.phone || "-"}`
-                              : "-"}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  13. MEMBER PORTAL: REGISTRATION PAGE
-              ===================================================== */}
-              {currentUser?.role === "Member" &&
-                activePage === "memberRegistration" &&
-                currentMember && (
-                  <form
-                    onSubmit={handleSaveMemberRegistration}
-                    className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                  >
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-black mb-1">
-                          Amazina yose / Full Names
-                        </label>
-                        <input
-                          type="text"
-                          value={regForm.fullName}
-                          onChange={(e) =>
-                            setRegForm({ ...regForm, fullName: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-black mb-1">
-                          Indangamuntu / National ID
-                        </label>
-                        <input
-                          type="text"
-                          value={regForm.nationalId}
-                          onChange={(e) =>
-                            setRegForm({
-                              ...regForm,
-                              nationalId: e.target.value,
-                            })
-                          }
-                          className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Telefoni / Telephone
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.phone}
-                            onChange={(e) =>
-                              setRegForm({ ...regForm, phone: e.target.value })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Imeyili / Email
-                          </label>
-                          <input
-                            type="email"
-                            value={regForm.email}
-                            onChange={(e) =>
-                              setRegForm({ ...regForm, email: e.target.value })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Akarere / District
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.district}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                district: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Umurenge / Sector
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.sector}
-                            onChange={(e) =>
-                              setRegForm({ ...regForm, sector: e.target.value })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Akagari / Cell
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.cell}
-                            onChange={(e) =>
-                              setRegForm({ ...regForm, cell: e.target.value })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Umudugudu / Village
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.village}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                village: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-black mb-1">
-                          Ifoto ngufi / Passport Size Photo
-                        </label>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handlePassportUpload}
-                          className="w-full text-xs text-black"
-                        />
-                        {regForm.passportPhoto && (
-                          <img
-                            src={regForm.passportPhoto}
-                            alt="Passport preview"
-                            className="w-20 h-24 object-cover rounded border border-black/25 mt-2"
-                          />
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Ukwezi watangiriyemo / Adherence Month
-                          </label>
-                          <input
-                            type="month"
-                            value={regForm.adherenceMonth}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                adherenceMonth: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Ubwizigame (0 - 10)
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={10}
-                            value={regForm.ubwizigame}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                ubwizigame: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                      </div>
-
-                      <h4 className="text-xs font-bold text-[#0038a8] pt-2 border-t border-black/15">
-                        Uwo mufitanye isano / Next of Kin Details
-                      </h4>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Amazina / Full Name
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.kinName}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinName: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Isano / Relationship
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.kinRelationship}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinRelationship: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Telefoni / Phone
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.kinPhone}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinPhone: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Imeyili / Email
-                          </label>
-                          <input
-                            type="email"
-                            value={regForm.kinEmail}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinEmail: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            District
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.kinDistrict}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinDistrict: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Sector
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.kinSector}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinSector: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Cell
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.kinCell}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinCell: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Village
-                          </label>
-                          <input
-                            type="text"
-                            value={regForm.kinVillage}
-                            onChange={(e) =>
-                              setRegForm({
-                                ...regForm,
-                                kinVillage: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="md:col-span-2 pt-2">
-                      <button
-                        type="submit"
-                        className="bg-[#15803d] hover:bg-[#166534] text-white font-semibold px-4 py-2 rounded-lg text-xs cursor-pointer"
-                      >
-                        Save Registration / Emeza Kwiyandikisha
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-              {/* =====================================================
-                  14. MEMBER PORTAL: APPLY FOR LOAN
-              ===================================================== */}
-              {currentUser?.role === "Member" &&
-                activePage === "memberLoanApplication" &&
-                currentMember && (
-                  <div className="space-y-6">
-                    <div className="border border-black/15 border-l-4 border-l-[#0038a8] rounded-lg p-3.5 text-xs text-black flex flex-wrap gap-6">
-                      <span>
-                        12-Month Savings Limit:{" "}
-                        <strong>{money(twelveMonthSaving(currentMember))}</strong>
-                      </span>
-                      <span>
-                        Current Loans:{" "}
-                        <strong>
-                          {money(memberLoansTotal(currentMember.id))}
-                        </strong>
-                      </span>
-                      <span className="text-[#15803d]">
-                        Available Loan Limit:{" "}
-                        <strong>
-                          {money(availableLoanForMember(currentMember))}
-                        </strong>
-                      </span>
-                    </div>
-
-                    <form
-                      onSubmit={handleSubmitMemberLoanApp}
-                      className="grid grid-cols-1 md:grid-cols-2 gap-4"
-                    >
-                      <div className="space-y-3">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Amazina yose / Full Name
-                          </label>
-                          <input
-                            type="text"
-                            value={currentMember.fullName}
-                            readOnly
-                            className="w-full px-3 py-2 border border-black/15 bg-black/5 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Nomero y&apos;Umunyamuryango / Registration Number
-                          </label>
-                          <input
-                            type="text"
-                            value={currentMember.registrationNumber}
-                            readOnly
-                            className="w-full px-3 py-2 border border-black/15 bg-black/5 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Telefoni / Phone Number
-                          </label>
-                          <input
-                            type="text"
-                            value={memberLoanForm.phone}
-                            onChange={(e) =>
-                              setMemberLoanForm({
-                                ...memberLoanForm,
-                                phone: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Imeyili / Email
-                          </label>
-                          <input
-                            type="email"
-                            value={memberLoanForm.email}
-                            onChange={(e) =>
-                              setMemberLoanForm({
-                                ...memberLoanForm,
-                                email: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Izina rya Banki / Bank Name
-                            </label>
-                            <input
-                              type="text"
-                              value={memberLoanForm.bankName}
-                              onChange={(e) =>
-                                setMemberLoanForm({
-                                  ...memberLoanForm,
-                                  bankName: e.target.value,
-                                })
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Konti ya Banki / Bank Account No.
-                            </label>
-                            <input
-                              type="text"
-                              value={memberLoanForm.bankAccount}
-                              onChange={(e) =>
-                                setMemberLoanForm({
-                                  ...memberLoanForm,
-                                  bankAccount: e.target.value,
-                                })
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-3">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Amafaranga wifuza / Loan Amount Needed (RWF)
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            value={memberLoanForm.amount}
-                            onChange={(e) =>
-                              setMemberLoanForm({
-                                ...memberLoanForm,
-                                amount: e.target.value,
-                              })
-                            }
-                            className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Akarere / District
-                            </label>
-                            <input
-                              type="text"
-                              value={memberLoanForm.district}
-                              onChange={(e) =>
-                                setMemberLoanForm({
-                                  ...memberLoanForm,
-                                  district: e.target.value,
-                                })
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Umurenge / Sector
-                            </label>
-                            <input
-                              type="text"
-                              value={memberLoanForm.sector}
-                              onChange={(e) =>
-                                setMemberLoanForm({
-                                  ...memberLoanForm,
-                                  sector: e.target.value,
-                                })
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-black mb-1">
-                              Umudugudu / Village
-                            </label>
-                            <input
-                              type="text"
-                              value={memberLoanForm.village}
-                              onChange={(e) =>
-                                setMemberLoanForm({
-                                  ...memberLoanForm,
-                                  village: e.target.value,
-                                })
-                              }
-                              className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Kopi y&apos;Indangamuntu / ID Copy Upload
-                          </label>
-                          <input
-                            type="file"
-                            accept="image/*,.pdf"
-                            onChange={(e) =>
-                              setMemberLoanForm({
-                                ...memberLoanForm,
-                                idCopyName: e.target.files?.[0]?.name || "",
-                              })
-                            }
-                            className="w-full text-xs text-black"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="md:col-span-2">
-                        <button
-                          type="submit"
-                          className="bg-[#ff4500] hover:bg-[#d93b00] text-white font-semibold px-4 py-2 rounded-lg text-xs cursor-pointer"
-                        >
-                          Ohereza Ubusabe bw&apos;Inguzanyo / Submit Loan
-                          Application
-                        </button>
-                      </div>
-                    </form>
-
-                    <div>
-                      <h4 className="text-sm font-bold text-[#0038a8] mb-3">
-                        Ubusabe bwanjye bw&apos;Inguzanyo / My Loan
-                        Applications
-                      </h4>
-                      <div className="overflow-x-auto border border-black/15 rounded-lg">
-                        <table className="w-full text-left border-collapse whitespace-nowrap">
-                          <thead>
-                            <tr className="bg-[#0038a8] text-white text-[11px]">
-                              <th className="py-2.5 px-3">Date</th>
-                              <th className="py-2.5 px-3">Amount</th>
-                              <th className="py-2.5 px-3">Bank</th>
-                              <th className="py-2.5 px-3">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/10">
-                            {loanApplications
-                              .filter((a) => a.memberId === currentMember.id)
-                              .map((a) => {
-                                const linkedLoan = loans.find(
-                                  (l) => l.id === a.id
-                                );
-                                const status = linkedLoan
-                                  ? linkedLoan.status
-                                  : a.status;
-                                return (
-                                  <tr key={a.id} className="hover:bg-black/5">
-                                    <td className="py-2 px-3">{a.date}</td>
-                                    <td className="py-2 px-3 font-semibold">
-                                      {money(a.amount)}
-                                    </td>
-                                    <td className="py-2 px-3">{a.bank}</td>
-                                    <td className="py-2 px-3">
-                                      <span
-                                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
-                                          status === "APPROVED" ||
-                                          status === "PAID"
-                                            ? "bg-[#15803d]"
-                                            : status === "PENDING"
-                                            ? "bg-[#0038a8]"
-                                            : "bg-[#ff4500]"
-                                        }`}
-                                      >
-                                        {status}
-                                      </span>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-              {/* =====================================================
-                  15. MEMBER PORTAL: HELP PAGE
-              ===================================================== */}
-              {currentUser?.role === "Member" &&
-                activePage === "memberHelp" &&
-                currentMember && (
-                  <div className="max-w-2xl">
-                    <p className="text-xs text-black/75 mb-4">
-                      Submit your question or complaint directly to the
-                      administrator email (<strong>lendat2006@gmail.com</strong>
-                      ).
-                    </p>
-                    <form
-                      onSubmit={handleSendHelpQuestion}
-                      className="space-y-3"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Member Name
-                          </label>
-                          <input
-                            type="text"
-                            value={currentMember.fullName}
-                            readOnly
-                            className="w-full px-3 py-2 border border-black/15 bg-black/5 rounded-lg text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-black mb-1">
-                            Registration Number
-                          </label>
-                          <input
-                            type="text"
-                            value={currentMember.registrationNumber}
-                            readOnly
-                            className="w-full px-3 py-2 border border-black/15 bg-black/5 rounded-lg text-xs"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-black mb-1">
-                          Telephone
-                        </label>
-                        <input
-                          type="text"
-                          value={helpForm.phone}
-                          onChange={(e) =>
-                            setHelpForm({ ...helpForm, phone: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-black mb-1">
-                          Ikibazo cyawe / Question or Complaint
-                        </label>
-                        <textarea
-                          rows={4}
-                          value={helpForm.question}
-                          onChange={(e) =>
-                            setHelpForm({
-                              ...helpForm,
-                              question: e.target.value,
-                            })
-                          }
-                          placeholder="Andika ikibazo cyawe hano..."
-                          className="w-full px-3 py-2 border border-black/25 rounded-lg text-xs"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        className="bg-[#0038a8] hover:bg-[#002878] text-white font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <Mail className="w-4 h-4" />
-                        <span>Ohereza / Send Question</span>
-                      </button>
-                    </form>
-                  </div>
-                )}
-            </section>
-          </div>
-        </div>
+        <Workspace
+          user={user} member={member} data={data} calc={calc} page={page} setPage={setPage}
+          menuOpen={menuOpen} setMenuOpen={setMenuOpen} run={run} notify={notify} showSecret={setSecret} lang={lang}
+        />
       )}
 
-      {/* =====================================================
-          FOOTER
-      ===================================================== */}
-      <footer className="bg-[#0038a8] text-white text-center py-4 px-4 mt-auto border-t-2 border-[#15803d] text-[11px]">
-        <p className="font-bold text-white">{t.footerTitle}</p>
-        <p className="text-white/85 mt-1">{t.footerSub}</p>
-      </footer>
+      {!user && <Footer t={t} />}
+
+      {authModal && !user && (
+        <AuthModal mode={authModal} setMode={setAuthModal} onClose={() => setAuthModal(null)} onDone={handleAuthDone} notify={notify} />
+      )}
+
+      {secret && (
+        <Modal title={secret.title} icon={ClipboardList} onClose={() => setSecret(null)}>
+          <p className="mb-4 text-slate-700">{secret.text}</p>
+          <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-sm font-bold">
+            {secret.lines.map((l) => <div key={l}>{l}</div>)}
+          </div>
+          <p className="mt-4 text-sm text-slate-500">This password is shown only once. Copy it now and share it securely.</p>
+          <Btn className="mt-6 w-full" onClick={() => setSecret(null)}>Done</Btn>
+        </Modal>
+      )}
     </div>
   );
 }
