@@ -7,7 +7,8 @@ import {
   RotateCcw, Eye, Pencil, KeyRound, Plus, MessageSquareText, Send, Clock3,
 } from "lucide-react";
 import logo from "./assets/logo.webp";
-const savingsHero = "https://tse2.mm.bing.net/th/id/OIP.43-VQNmJNCVWbQCcOBtuZwHaEK?r=0&rs=1&pid=ImgDetMain&o=7&rm=3";
+const authSidebarImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTEtURuy2fQoB-YQzMCsVJtsxIV0Wrr66N3TXdR1uRgC7N5SOUBGGdE-Ljr&s=10";
+const landingHeroImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQTy3OMzFFUs686Yae1HgDdp-LTE7psT6xNmQ1ktfT6RcOUUB8EQwEHuawK&s=10";
 
 /* =====================================================================
    CONFIG
@@ -78,6 +79,7 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 const sum = (arr, f) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
+const percentOf = (value, total) => (total > 0 ? Math.min(100, Math.max(0, Math.round((value / total) * 100))) : 0);
 
 function downloadFile(content, type, filename) {
   const blob = new Blob([content], { type });
@@ -178,7 +180,7 @@ function printStatement(calc, id) {
   if (!m) return;
   openPrint(
     `DBA Statement - ${m.fullName}`,
-    `<h2 style="color:#0038a8;margin-bottom:4px">DUFASHANYE BAREZI AGAHENEREZO (DBA)</h2>
+    `<h2 style="color:#166534;margin-bottom:4px">DUFASHANYE BAREZI AGAHENEREZO (DBA)</h2>
      <p style="margin-top:0;color:#333">Official Member Financial Statement</p><hr/>
      <p><b>Reg No:</b> ${esc(m.registrationNumber)} | <b>Name:</b> ${esc(m.fullName)} | <b>Phone:</b> ${esc(m.phone)}</p>
      <p><b>Umugabane:</b> ${m.umugabane || 1} | <b>Ubwizigame:</b> ${m.ubwizigame || 0} | <b>Total Shares:</b> ${calc.totalShares(m)}</p>
@@ -197,7 +199,7 @@ function printReceipt(calc, s) {
   const m = calc.memberById(s.memberId);
   openPrint(
     "DBA Payment Receipt",
-    `<h3 style="color:#0038a8">DUFASHANYE BAREZI AGAHENEREZO</h3><p><b>Contribution Receipt</b></p><hr/>
+    `<h3 style="color:#166534">DUFASHANYE BAREZI AGAHENEREZO</h3><p><b>Contribution Receipt</b></p><hr/>
      <p><b>Member:</b> ${esc(m?.fullName)} (${esc(m?.registrationNumber)})</p>
      <p><b>Month:</b> ${esc(s.month)}</p><p><b>Payment Date:</b> ${esc(s.paymentDate)} ${esc(s.paymentTime || "")}</p>
      <p><b>Normal Saving:</b> ${money(s.normalSaving)}</p><p><b>Late Penalty:</b> ${money(s.penalty)}</p>
@@ -231,10 +233,10 @@ const TR = {
   en: {
     org: "DUFASHANYE BAREZI AGAHENEREZO",
     nav: ["Personal", "Business", "About", "FAQ", "Contact"],
-    login: "Login", open: "Open account", logout: "Logout",
+    login: "Member login", open: "Join DBA", logout: "Logout",
     heroTitle: "Shared discipline for everyone, anywhere.",
     heroSub: "Manage Umugabane, Ubwizigame, Ingoboka, loans, repayments and expenses in one clear workspace built for your cooperative.",
-    cta1: "Become a DBA member", cta2: "See how it works",
+    cta1: "Join DBA", cta2: "See how it works",
     standards: "Contribution standards",
     std: [
       ["Umugabane", "10,000 RWF", "Monthly share"],
@@ -293,10 +295,10 @@ const TR = {
   rw: {
     org: "DUFASHANYE BAREZI AGAHENEREZO",
     nav: ["Abanyamuryango", "Ubucuruzi", "Abo Turi Bo", "Ibibazo", "Twandikire"],
-    login: "Injira", open: "Fungura konti", logout: "Sohoka",
+    login: "Injira nka membre", open: "Injira muri DBA", logout: "Sohoka",
     heroTitle: "Ikinyabupfura cy'ubwizigame kuri buri wese, aho ari hose.",
     heroSub: "Cunga Umugabane, Ubwizigame, Ingoboka, inguzanyo, kwishyura n'amafaranga yasohotse mu rubuga rumwe rusobanutse.",
-    cta1: "Ba umunyamuryango wa DBA", cta2: "Reba uko bikora",
+    cta1: "Injira muri DBA", cta2: "Reba uko bikora",
     standards: "Imisanzu isanzwe",
     std: [
       ["Umugabane", "10,000 RWF", "Ku kwezi"],
@@ -358,15 +360,15 @@ const TR = {
    UI PRIMITIVES  (all corners: rounded-md = 6px max)
 ===================================================================== */
 const TONE = {
-  blue: { border: "border-l-[#0038a8]", text: "text-[#0038a8]", bg: "bg-[#0038a8]" },
-  green: { border: "border-l-[#15803d]", text: "text-[#15803d]", bg: "bg-[#15803d]" },
-  orange: { border: "border-l-[#ea580c]", text: "text-[#ea580c]", bg: "bg-[#ea580c]" },
+  blue: { border: "border-l-blue-600", text: "text-blue-700", bg: "bg-blue-600" },
+  green: { border: "border-l-[#15803d]", text: "text-[#166534]", bg: "bg-[#15803d]" },
+  orange: { border: "border-l-[#f97316]", text: "text-[#c2410c]", bg: "bg-[#f97316]" },
 };
 const BTN = {
-  primary: "bg-[#0038a8] hover:bg-[#002878] text-white",
-  success: "bg-[#15803d] hover:bg-[#166534] text-white",
-  danger: "bg-[#ea580c] hover:bg-[#c2410c] text-white",
-  light: "bg-white hover:bg-slate-100 text-[#0038a8] border border-slate-300",
+  primary: "bg-[#15803d] hover:bg-[#166534] text-white",
+  success: "bg-[#facc15] hover:bg-[#eab308] text-slate-950",
+  danger: "bg-[#f97316] hover:bg-[#ea580c] text-white",
+  light: "bg-white hover:bg-emerald-50 text-[#166534] border border-slate-300",
   ghost: "bg-transparent hover:bg-slate-100 text-slate-700 border border-slate-300",
 };
 
@@ -378,7 +380,7 @@ function Btn({ variant = "primary", size = "md", className = "", loading = false
       {...props}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038a8] focus-visible:ring-offset-1 ${sz} ${BTN[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#facc15] focus-visible:ring-offset-1 ${sz} ${BTN[variant]} ${className}`}
     >
       {loading && <Spinner />}
       {children}
@@ -396,7 +398,7 @@ function Field({ label, as: Tag = "input", className = "", children, ...props })
       <span className="mb-1 block text-[13px] font-semibold text-slate-700">{label}</span>
       <Tag
         {...props}
-        className={`w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15 read-only:bg-slate-100 ${className}`}
+        className={`w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 read-only:bg-slate-100 ${className}`}
       >
         {children}
       </Tag>
@@ -406,7 +408,7 @@ function Field({ label, as: Tag = "input", className = "", children, ...props })
 
 function Card({ title, action, children, className = "" }) {
   return (
-    <div className={`rounded-md border border-slate-200 bg-white shadow-sm ${className}`}>
+    <div className={`rounded-md border border-slate-200 bg-white ${className}`}>
       {(title || action) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
           {title && <h2 className="text-base font-bold text-slate-900">{title}</h2>}
@@ -428,7 +430,7 @@ function Note({ tone = "blue", children }) {
 
 function Stat({ label, value, tone = "blue" }) {
   return (
-    <div className={`rounded-md border border-slate-200 border-l-4 ${TONE[tone].border} bg-white p-4 shadow-sm`}>
+    <div className={`rounded-md border border-slate-200 border-l-4 ${TONE[tone].border} bg-white p-4`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
       <p className={`mt-1.5 text-xl font-bold ${TONE[tone].text}`}>{value}</p>
     </div>
@@ -436,7 +438,39 @@ function Stat({ label, value, tone = "blue" }) {
 }
 
 function Badge({ tone = "blue", children }) {
-  return <span className={`inline-block rounded-md px-2.5 py-1 text-xs font-bold text-white ${TONE[tone].bg}`}>{children}</span>;
+  return <span className={`inline-block px-2.5 py-1 text-xs font-bold text-slate-900 ${TONE[tone].bg}`}>{children}</span>;
+}
+
+function ProgressRing({ label, percent, detail, accent = "green" }) {
+  const radius = 30;
+  const circumference = 2 * Math.PI * radius;
+  const color = accent === "yellow" ? "#facc15" : "#15803d";
+  const value = percentOf(percent, 100);
+  return (
+    <div className="flex items-center gap-3 rounded-md border border-slate-200 bg-white p-3">
+      <div className="relative h-[72px] w-[72px] shrink-0" role="img" aria-label={`${label}: ${value}%`}>
+        <svg viewBox="0 0 72 72" className="h-full w-full -rotate-90" aria-hidden="true">
+          <circle cx="36" cy="36" r={radius} fill="none" stroke="#e5e7eb" strokeWidth="7" />
+          <circle
+            cx="36"
+            cy="36"
+            r={radius}
+            fill="none"
+            stroke={color}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - value / 100)}
+          />
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center text-sm font-bold tabular-nums text-slate-800">{value}%</span>
+      </div>
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-slate-800">{label}</p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-500">{detail}</p>
+      </div>
+    </div>
+  );
 }
 
 function SearchBox({ value, onChange, placeholder }) {
@@ -447,7 +481,7 @@ function SearchBox({ value, onChange, placeholder }) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-md border border-slate-300 py-1.5 pl-9 pr-3 text-sm focus:border-[#0038a8] focus:outline-none focus:ring-2 focus:ring-[#0038a8]/20"
+        className="w-full border border-slate-300 py-1.5 pl-9 pr-3 text-sm focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
       />
     </div>
   );
@@ -455,10 +489,10 @@ function SearchBox({ value, onChange, placeholder }) {
 
 function Modal({ title, icon: Icon = Lock, onClose, children, wide }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-md sm:p-6" role="dialog" aria-modal="true">
-      <div className={`my-4 w-full ${wide ? "max-w-4xl" : "max-w-md"} overflow-hidden rounded-md border border-white/60 bg-white shadow-2xl shadow-slate-950/20`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#594408]/15 p-3 backdrop-blur-sm sm:p-6" role="dialog" aria-modal="true">
+      <div className={`my-4 w-full ${wide ? "max-w-4xl" : "max-w-md"} overflow-hidden rounded-md border border-white/60 bg-white`}>
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <div className="flex items-center gap-2 text-[#0038a8]">
+          <div className="flex items-center gap-2 text-[#166534]">
             <Icon className="h-5 w-5" />
             <h2 className="text-base font-bold">{title}</h2>
           </div>
@@ -505,7 +539,7 @@ function DataTable({ columns, rows, empty = "No records found.", footer }) {
             {rows.length === 0 ? (
               <tr><td colSpan={columns.length} className="px-3 py-10 text-center text-slate-500">{empty}</td></tr>
             ) : rows.map((r, i) => (
-              <tr key={r.id ?? i} className="odd:bg-white even:bg-slate-50/60 hover:bg-blue-50/50">
+              <tr key={r.id ?? i} className="odd:bg-white even:bg-slate-50/60 hover:bg-emerald-50/50">
                 {columns.map((c) => (
                   <td key={c.label} className={`break-words px-2 py-2.5 xl:px-3 ${c.right ? "text-right tabular-nums" : ""}`}>
                     {c.render ? c.render(r, i) : r[c.key]}
@@ -552,7 +586,7 @@ function Section({ id, soft, children }) {
 function Heading({ title, sub }) {
   return (
     <div className="mb-10 max-w-2xl">
-      <h2 className="text-xl font-bold leading-tight text-[#0038a8] sm:text-2xl">{title}</h2>
+      <h2 className="text-lg font-bold leading-tight text-[#166534] sm:text-xl">{title}</h2>
       {sub && <p className="mt-3 text-sm leading-relaxed text-slate-600">{sub}</p>}
     </div>
   );
@@ -589,77 +623,58 @@ function Landing({ t, openAuth }) {
           from { opacity: 0; transform: translateY(18px); }
           to { opacity: 1; transform: translateY(0); }
         }
-        @keyframes savings-art-float {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-5px); }
-        }
         .hero-copy-enter { animation: hero-rise-in 700ms cubic-bezier(.2,.7,.25,1) both; }
         .savings-card-enter { animation: hero-rise-in 850ms 120ms cubic-bezier(.2,.7,.25,1) both; }
-        .savings-art-float { animation: savings-art-float 5s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .hero-copy-enter, .savings-card-enter, .savings-art-float { animation: none; }
+          .hero-copy-enter, .savings-card-enter { animation: none; }
         }
       `}</style>
-      <section className="relative isolate overflow-hidden bg-gradient-to-br from-[#082f49] via-[#064e3b] to-[#0f766e] pb-14 text-white sm:pb-20">
-        <div className="pointer-events-none absolute -right-24 -top-32 h-96 w-96 rounded-md bg-emerald-300/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-40 left-1/4 h-96 w-96 rounded-md bg-amber-300/10 blur-3xl" />
-        <svg aria-hidden="true" viewBox="0 0 1440 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 top-0 h-14 w-full sm:h-16 lg:h-20">
-          <path d="M0 0H1440V26C1280 26 1240 88 1080 88C920 88 880 26 720 26C560 26 520 88 360 88C200 88 160 26 0 26V0Z" fill="white" />
-        </svg>
-        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 pb-10 pt-14 sm:px-8 sm:pb-14 sm:pt-20 lg:grid-cols-2 lg:gap-16 lg:pb-16 lg:pt-24">
+      <section
+        className="relative isolate overflow-hidden bg-[#14532d] bg-cover bg-center py-12 text-white sm:py-16"
+        style={{ backgroundImage: `linear-gradient(105deg, rgba(20, 83, 45, .94), rgba(21, 128, 61, .78)), url("${landingHeroImage}")` }}
+      >
+        <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 sm:px-8 lg:grid-cols-2 lg:gap-14">
           <div className="hero-copy-enter max-w-2xl">
-            <span className="inline-flex items-center gap-2 rounded-md border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-emerald-100">
-              <span className="h-2 w-2 rounded-md bg-amber-300" /> DBA savings community
+            <span className="inline-flex items-center gap-2 border-b-2 border-[#facc15] px-0 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-[#fef08a]">
+              DBA savings community
             </span>
-            <h1 className="mt-6 text-3xl font-bold leading-[1.12] tracking-tight sm:text-4xl lg:text-5xl">{t.heroTitle}</h1>
-            <p className="mt-5 max-w-xl text-sm leading-6 text-emerald-50/90 sm:text-base">{t.heroSub}</p>
+            <h1 className="mt-5 text-2xl font-bold leading-[1.12] tracking-tight text-white sm:text-3xl lg:text-4xl">{t.heroTitle}</h1>
+            <p className="mt-4 max-w-xl text-sm leading-6 text-white/90">{t.heroSub}</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Btn variant="success" size="lg" className="rounded-md bg-amber-400 text-slate-950 hover:bg-amber-300" onClick={() => openAuth("register")}>{t.cta1} <ArrowRight className="h-4 w-4" /></Btn>
-              <button type="button" onClick={() => openAuth("login")} className="inline-flex items-center justify-center rounded-md border border-white/25 bg-white/10 px-6 py-3 text-base font-semibold text-white backdrop-blur transition hover:bg-white/15">{t.login}</button>
+              <Btn variant="success" onClick={() => openAuth("register")}>{t.cta1} <ArrowRight className="h-4 w-4" /></Btn>
+              <button type="button" onClick={() => openAuth("login")} className="inline-flex items-center justify-center border border-white/70 bg-transparent px-5 py-2 text-sm font-semibold text-white transition hover:bg-white/10">{t.login}</button>
             </div>
-            <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-emerald-100/85">
-              <span className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-amber-300" /> Member-owned and transparent</span>
-              <span className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-amber-300" /> Clear dated records</span>
+            <div className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-xs text-white/90 sm:text-sm">
+              <span className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-[#facc15]" /> Member-owned and transparent</span>
+              <span className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-[#facc15]" /> Clear dated records</span>
             </div>
           </div>
 
-          <div className="savings-card-enter relative mx-auto w-full max-w-xl">
-            <div className="absolute -inset-4 rounded-md bg-emerald-200/10 blur-2xl" />
-            <div className="relative rounded-md border border-white/20 bg-white/10 p-4 shadow-2xl shadow-slate-950/25 backdrop-blur-xl sm:p-5">
-              <div className="flex flex-col items-center gap-4 text-center">
-                <div className="relative mt-8 flex h-32 w-full items-center justify-center overflow-visible rounded-md border border-white/20 bg-gradient-to-br from-amber-100/15 via-emerald-100/15 to-teal-200/15 shadow-lg shadow-slate-950/20 sm:h-40">
-                  <div className="absolute -top-10 left-1/2 h-28 w-28 -translate-x-1/2 rounded-full bg-amber-300/50 blur-xl sm:-top-14 sm:h-36 sm:w-36" />
-                  <div className="absolute -top-10 left-1/2 z-10 flex h-28 w-28 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white/30 bg-gradient-to-br from-white/25 via-emerald-100/20 to-teal-200/30 shadow-xl shadow-emerald-950/30 backdrop-blur-md sm:-top-14 sm:h-36 sm:w-36 sm:border-[5px]">
-                    <Users className="h-12 w-12 text-white sm:h-16 sm:w-16" strokeWidth={1.8} />
-                  </div>
-                </div>
+          <div className="savings-card-enter mx-auto w-full max-w-xl">
+            <div className="border border-white/70 bg-white p-5 text-slate-900 sm:p-6">
+              <div className="flex flex-col items-center gap-3 text-center">
+                <img src={logo} alt="DBA cooperative logo" className="h-28 w-28 rounded-full border-4 border-[#facc15] object-cover sm:h-32 sm:w-32" />
                 <div className="min-w-0">
-                  <p className="text-base font-bold tracking-tight text-white sm:text-lg">Member savings overview</p>
-                  <p className="mt-1 text-xs leading-relaxed text-emerald-100/75 sm:text-sm">Simple contributions. Shared progress.</p>
-                  <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-50">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-300" /> Built together, saved together
+                  <p className="text-sm font-bold tracking-tight text-slate-900 sm:text-base">Member savings overview</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">Simple contributions. Shared progress.</p>
+                  <span className="mt-3 inline-flex items-center gap-1.5 border border-[#facc15] bg-[#fefce8] px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                    Built together, saved together
                   </span>
+                  <p className="mt-2 text-xs font-semibold text-[#166534]">Every contribution counts</p>
                 </div>
               </div>
-              <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-white/15 pt-4 sm:gap-3">
+              <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-200 pt-4 sm:gap-3">
                 {t.std.slice(0, 2).map(([name, value, note]) => (
-                  <div key={name} className="rounded-md border border-white/10 bg-[#092f36]/45 px-3 py-2.5 sm:px-4">
-                    <p className="text-[11px] font-medium text-white/65">{name}</p>
-                    <p className="mt-0.5 text-base font-bold text-white sm:text-lg">{value}</p>
-                    <p className="mt-0.5 text-[10px] text-emerald-100/65">{note}</p>
+                  <div key={name} className="border border-slate-200 bg-white px-3 py-2.5 sm:px-4">
+                    <p className="text-[11px] font-medium text-slate-600">{name}</p>
+                    <p className="mt-0.5 text-sm font-bold text-slate-900 sm:text-base">{value}</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">{note}</p>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="absolute -left-3 top-1/3 hidden rounded-md border border-white/20 bg-white/95 p-3 text-slate-800 shadow-xl sm:block">
-              <span className="text-[11px] font-semibold text-slate-500">A clear record</span>
-              <p className="mt-1 text-sm font-bold text-emerald-800">Every contribution counts</p>
-            </div>
           </div>
         </div>
-        <svg aria-hidden="true" viewBox="0 0 1440 120" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 h-12 w-full sm:h-16 lg:h-20">
-          <path d="M0 56C250 108 450 112 720 72C990 32 1190 20 1440 64V120H0V56Z" fill="white" />
-        </svg>
       </section>
 
       <Section id="how">
@@ -667,8 +682,8 @@ function Landing({ t, openAuth }) {
         <ol className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {t.steps.map(([title, desc], i) => (
             <li key={title} className="rounded-md border border-slate-200 p-6">
-              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[#15803d] font-bold text-white">{i + 1}</span>
-              <h3 className="mt-4 text-lg font-bold text-[#0038a8]">{title}</h3>
+              <span className="flex h-9 w-9 items-center justify-center bg-[#f5d14c] font-bold text-slate-900">{i + 1}</span>
+              <h3 className="mt-4 text-base font-bold text-[#166534]">{title}</h3>
               <p className="mt-2 leading-relaxed text-slate-600">{desc}</p>
             </li>
           ))}
@@ -679,12 +694,12 @@ function Landing({ t, openAuth }) {
         <Heading title={t.rolesTitle} sub={t.rolesSub} />
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {t.roles.map(([title, desc], i) => (
-            <div key={title} className={`flex flex-col justify-between rounded-md border border-slate-200 border-t-4 bg-white p-6 ${["border-t-[#0038a8]", "border-t-[#15803d]", "border-t-[#ea580c]", "border-t-[#0038a8]"][i]}`}>
+            <div key={title} className={`flex flex-col justify-between border border-slate-200 border-t-4 bg-white p-6 ${["border-t-[#facc15]", "border-t-[#15803d]", "border-t-[#f97316]", "border-t-[#facc15]"][i]}`}>
               <div>
-                <h3 className="text-lg font-bold text-[#0038a8]">{title}</h3>
+                <h3 className="text-base font-bold text-[#166534]">{title}</h3>
                 <p className="mt-2 leading-relaxed text-slate-600">{desc}</p>
               </div>
-              <button type="button" onClick={() => openAuth("login")} className="mt-6 cursor-pointer self-start text-sm font-bold text-[#ea580c] hover:underline">{t.login}</button>
+              <button type="button" onClick={() => openAuth("login")} className="mt-6 cursor-pointer self-start text-sm font-bold text-[#166534] hover:underline">{t.login}</button>
             </div>
           ))}
         </div>
@@ -693,7 +708,7 @@ function Landing({ t, openAuth }) {
       <Section id="business">
         <div className="mb-10 flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-2xl">
-            <h2 className="text-xl font-bold leading-tight text-[#0038a8] sm:text-2xl">{t.featTitle}</h2>
+            <h2 className="text-lg font-bold leading-tight text-[#166534] sm:text-xl">{t.featTitle}</h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">{t.featSub}</p>
           </div>
           <Btn onClick={() => openAuth("login")}>{t.portal}</Btn>
@@ -701,7 +716,7 @@ function Landing({ t, openAuth }) {
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {t.feats.map(([title, desc]) => (
             <div key={title} className="rounded-md border border-slate-200 bg-white p-6">
-              <h3 className="text-base font-bold text-[#0038a8]">{title}</h3>
+              <h3 className="text-sm font-bold text-[#166534]">{title}</h3>
               <p className="mt-2 leading-relaxed text-slate-600">{desc}</p>
             </div>
           ))}
@@ -746,13 +761,13 @@ function Landing({ t, openAuth }) {
             <Field label="Amount (RWF)" type="number" min={0} value={fxRwf} onChange={(e) => setFxRwf(e.target.value)} placeholder="e.g. 138000" />
             <div className="mt-4 rounded-md border border-slate-200 p-3">
               <span className="block text-sm text-slate-500">You get (USD)</span>
-              <strong className="text-2xl text-[#15803d]">${usd}</strong>
+              <strong className="text-2xl text-[#166534]">${usd}</strong>
             </div>
           </Card>
-          <div className="flex flex-col justify-between rounded-md border-b-4 border-[#ea580c] bg-[#0038a8] p-8 text-white">
+          <div className="flex flex-col justify-between border-b-4 border-[#facc15] bg-[#f0fdf4] p-8 text-slate-900">
             <div>
               <h2 className="text-xl font-bold">{t.eligTitle}</h2>
-              <p className="mt-3 leading-relaxed text-white/90">{t.eligDesc}</p>
+              <p className="mt-3 leading-relaxed text-slate-700">{t.eligDesc}</p>
             </div>
             <Btn variant="light" className="mt-6 self-start" onClick={() => openAuth("login")}>{t.login}</Btn>
           </div>
@@ -762,7 +777,7 @@ function Landing({ t, openAuth }) {
       <Section id="about">
         <div className="grid items-center gap-10 lg:grid-cols-2">
           <div>
-            <h2 className="text-xl font-bold leading-tight text-[#0038a8] sm:text-2xl">{t.aboutTitle}</h2>
+            <h2 className="text-lg font-bold leading-tight text-[#166534] sm:text-xl">{t.aboutTitle}</h2>
             <p className="mt-4 text-sm leading-relaxed text-slate-600">{t.aboutText}</p>
           </div>
           <ul className="space-y-3">
@@ -776,14 +791,14 @@ function Landing({ t, openAuth }) {
       </Section>
 
       <Section id="faq" soft>
-        <h2 className="mb-8 text-xl font-bold text-[#0038a8] sm:text-2xl">{t.faqTitle}</h2>
+        <h2 className="mb-8 text-lg font-bold text-[#166534] sm:text-xl">{t.faqTitle}</h2>
         <div className="max-w-3xl space-y-2">
           {t.faqs.map(([q, a], i) => {
             const isOpen = openFaq === i;
             return (
               <div key={q} className="rounded-md border border-slate-200 bg-white">
                 <button type="button" aria-expanded={isOpen} onClick={() => setOpenFaq(isOpen ? -1 : i)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-3.5 text-left font-bold text-[#0038a8]">
+                  className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-3.5 text-left font-bold text-[#166534]">
                   <span>{q}</span>
                   {isOpen ? <ChevronUp className="h-5 w-5 shrink-0" /> : <ChevronDown className="h-5 w-5 shrink-0" />}
                 </button>
@@ -794,24 +809,24 @@ function Landing({ t, openAuth }) {
         </div>
       </Section>
 
-      <section id="contact" className="scroll-mt-20 bg-[#15803d] py-16 text-white">
+      <section id="contact" className="scroll-mt-20 border-t border-[#ead78f] bg-[#fff9e8] py-12 text-slate-900">
         <div className="mx-auto grid max-w-6xl gap-10 px-5 sm:px-8 lg:grid-cols-2">
           <div>
             <h2 className="text-xl font-bold">{t.appTitle}</h2>
-            <p className="mt-3 text-white/90">{t.appSub}</p>
+            <p className="mt-3 text-slate-700">{t.appSub}</p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Btn variant="light" onClick={() => openAuth("login")}>{t.login}</Btn>
               <Btn variant="danger" onClick={() => openAuth("register")}>{t.open}</Btn>
             </div>
           </div>
-          <div className="rounded-md bg-white/10 p-6">
+          <div className="border border-[#ead78f] bg-white p-6">
             <h2 className="text-lg font-bold">{t.contactTitle}</h2>
-            <p className="mt-2 text-white/90">{t.contactSub}</p>
+            <p className="mt-2 text-slate-700">{t.contactSub}</p>
             <ul className="mt-4 space-y-2 font-semibold">
               <li className="flex items-center gap-2.5"><Phone className="h-4 w-4" /> 4455 / {SUPPORT_PHONE}</li>
               <li className="flex items-center gap-2.5"><Mail className="h-4 w-4" /> {SUPPORT_EMAIL}</li>
             </ul>
-            <p className="mt-3 text-sm text-white/80">{t.hours}</p>
+            <p className="mt-3 text-sm text-slate-600">{t.hours}</p>
           </div>
         </div>
       </section>
@@ -835,11 +850,10 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-3 py-2 sm:gap-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5 rounded-md border border-emerald-100 bg-emerald-50/70 px-2.5 py-1.5 sm:gap-3 sm:px-3">
-          <img src={logo} alt="DBA logo" className="h-11 w-auto shrink-0 object-contain" />
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <img src={logo} alt="DBA logo" className="h-12 w-12 shrink-0 rounded-full object-cover" />
           <div className="min-w-0">
-            <div className="truncate text-xs font-bold text-[#0038a8] sm:text-sm">{t.org}</div>
-            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#15803d] sm:text-[11px]">Member cooperative</div>
+            <div className="truncate text-xs font-bold text-[#166534] sm:text-sm">{t.org}</div>
           </div>
         </div>
 
@@ -848,7 +862,7 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
             {t.nav.map((label, i) => {
               const Icon = LANDING_NAV_DETAILS[i].icon;
               return (
-                <a key={label} href={NAV_ANCHORS[i]} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-white hover:text-emerald-800 hover:shadow-sm xl:gap-2 xl:px-3 xl:text-sm">
+                <a key={label} href={NAV_ANCHORS[i]} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800 xl:gap-2 xl:px-3 xl:text-sm">
                   <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
                   <span>{label}</span>
                 </a>
@@ -862,7 +876,7 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
             <Globe className="mx-1 h-3.5 w-3.5 text-slate-500 sm:mx-1.5" />
             {[["en", "ENG"], ["rw", "KIN"]].map(([code, label]) => (
               <button key={code} type="button" onClick={() => setLang(code)}
-                className={`cursor-pointer rounded-md px-2.5 py-1.5 font-bold ${lang === code ? "bg-[#0038a8] text-white" : "text-slate-600 hover:text-[#0038a8]"}`}>
+                className={`cursor-pointer rounded-md px-2.5 py-1.5 font-bold ${lang === code ? "bg-[#facc15] text-slate-900" : "text-slate-600 hover:text-[#735708]"}`}>
                 {label}
               </button>
             ))}
@@ -875,7 +889,7 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
             </>
           ) : (
             <>
-              <span className="hidden rounded-md bg-slate-100 px-3 py-2 text-xs font-bold text-[#0038a8] md:inline-block">
+              <span className="hidden rounded-md bg-[#fff9e8] px-3 py-2 text-xs font-bold text-[#735708] md:inline-block">
                 {user.role === "Administrator" ? `Admin: ${user.username}` : `${member?.registrationNumber || ""} ${member?.fullName || ""}`}
               </span>
               <Btn variant="danger" size="sm" onClick={onLogout}>
@@ -886,7 +900,7 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
 
           {!user && (
             <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label="Toggle menu"
-              className="cursor-pointer rounded-md border border-slate-200 bg-white p-2 text-[#0038a8] transition hover:bg-slate-50 lg:hidden">
+              className="cursor-pointer border border-slate-200 bg-white p-2 text-[#735708] transition hover:bg-[#fff9e8] lg:hidden">
               {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           )}
@@ -938,21 +952,21 @@ function Footer({ t }) {
     ["Cooperative", ["20% penalty after the 10th", "Expense categories", "Member support desk"]],
   ];
   return (
-    <footer className="mt-auto border-t-4 border-[#15803d] bg-[#0038a8] text-white">
+    <footer className="mt-auto border-t-4 border-[#facc15] bg-white text-slate-800">
       <div className="mx-auto grid max-w-6xl gap-8 px-5 py-12 text-sm sm:grid-cols-2 sm:px-8 lg:grid-cols-4">
         <div className="space-y-3">
-          <img src={logo} alt="DBA logo" className="h-12 w-auto rounded-md bg-white p-1" />
+          <img src={logo} alt="DBA logo" className="h-12 w-12 rounded-full object-cover" />
           <div className="font-bold">{t.motto}</div>
-          <p className="text-white/80">{t.org}</p>
+          <p className="text-slate-600">{t.org}</p>
         </div>
         {cols.map(([title, items]) => (
           <div key={title} className="space-y-2">
             <h3 className="font-bold">{title}</h3>
-            {items.map((i) => <p key={i} className="text-white/80">{i}</p>)}
+            {items.map((i) => <p key={i} className="text-slate-600">{i}</p>)}
           </div>
         ))}
       </div>
-      <div className="border-t border-white/15 bg-black/25 px-5 py-3 text-xs text-white/80">
+      <div className="border-t border-slate-200 bg-[#fff9e8] px-5 py-3 text-xs text-slate-600">
         <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2">
           <span>Copyright {new Date().getFullYear()} {t.org}</span>
           <span>{SUPPORT_EMAIL}</span>
@@ -982,7 +996,7 @@ function GoogleSignInButton({ role }) {
 }
 
 function AuthModal({ mode, setMode, onClose, onDone, notify }) {
-  const [role, setRole] = useState("Administrator");
+  const [role, setRole] = useState("Member");
   const [loginId, setLoginId] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [signup, setSignup] = useState({ fullName: "", phone: "", email: "", nationalId: "", ubwizigame: 1, password: "" });
@@ -1008,21 +1022,23 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
   return (
     <Modal title={mode === "login" ? "Sign in to DBA" : "Create your DBA account"} onClose={onClose} wide>
       <div className="grid md:grid-cols-[0.85fr_1.15fr]">
-        <aside className="relative hidden min-h-full flex-col justify-between overflow-hidden bg-gradient-to-br from-[#082f49] via-[#064e3b] to-[#0f766e] p-8 text-white md:flex">
-          <div className="pointer-events-none absolute -bottom-16 -right-20 h-56 w-56 rounded-md bg-amber-300/20 blur-3xl" />
+        <aside
+          className="relative hidden min-h-full flex-col justify-between overflow-hidden bg-cover bg-center p-8 text-slate-900 md:flex"
+          style={{ backgroundImage: `linear-gradient(145deg, rgba(240, 253, 244, .88), rgba(255, 255, 255, .76)), url("${authSidebarImage}")` }}
+        >
           <div className="relative">
-            <img src={logo} alt="DBA" className="h-16 w-16 rounded-md bg-white p-1.5 object-contain" />
-            <h3 className="mt-8 text-2xl font-bold leading-tight">Your cooperative, clearly in view.</h3>
-            <p className="mt-3 text-sm leading-6 text-emerald-50/80">Follow every contribution, keep your details current, and stay connected with the DBA team.</p>
+            <img src={logo} alt="DBA" className="h-20 w-20 rounded-full object-cover" />
+            <h3 className="mt-6 text-xl font-bold leading-tight text-[#166534]">DUFASHANYE BAREZI AGAHENEREZO</h3>
+            <p className="mt-3 text-sm leading-6 text-slate-700">Follow every contribution, keep your details current, and stay connected with the DBA team.</p>
           </div>
-          <div className="relative rounded-md border border-white/15 bg-white/10 p-4 backdrop-blur">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-100/70">A clear record</p>
-            <p className="mt-2 text-lg font-bold">Save together. Grow together.</p>
+          <div className="relative border border-[#ead78f] bg-white/90 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#80620f]">A clear record</p>
+            <p className="mt-2 text-base font-bold">Save together. Grow together.</p>
           </div>
         </aside>
         <div className="p-5 sm:p-8">
           <div className="mb-5 flex items-center gap-3 md:hidden">
-            <img src={logo} alt="DBA" className="h-11 w-11 rounded-md border border-slate-100 object-contain" />
+            <img src={logo} alt="DBA" className="h-12 w-12 rounded-full object-cover" />
             <p className="font-bold text-slate-800">Welcome to DBA</p>
           </div>
           {mode === "login" ? (
@@ -1031,7 +1047,7 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
               <div className="grid grid-cols-2 gap-2 rounded-md bg-slate-100 p-1">
                 {["Administrator", "Member"].map((x) => (
                   <button key={x} type="button" onClick={() => setRole(x)}
-                    className={`rounded-md px-3 py-2.5 text-sm font-bold transition ${role === x ? "bg-white text-emerald-800 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
+                    className={`px-3 py-2.5 text-sm font-bold transition ${role === x ? "bg-[#f5d14c] text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
                     {x}
                   </button>
                 ))}
@@ -1043,7 +1059,7 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
               <Btn type="submit" variant="success" className="w-full rounded-md py-3" loading={busy}>{busy ? "Signing in..." : "Sign in"}</Btn>
               <p className="text-center text-sm text-slate-600">
                 New here?{" "}
-                <button type="button" onClick={() => setMode("register")} className="font-bold text-emerald-800 hover:underline">Create an account</button>
+                <button type="button" onClick={() => setMode("register")} className="font-bold text-[#80620f] hover:underline">Create an account</button>
               </p>
             </form>
           ) : (
@@ -1062,7 +1078,7 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
               <Btn type="submit" variant="danger" className="w-full rounded-md py-3" loading={busy}>{busy ? "Creating account..." : "Open member account"}</Btn>
               <p className="text-center text-sm text-slate-600">
                 Already a member?{" "}
-                <button type="button" onClick={() => setMode("login")} className="font-bold text-emerald-800 hover:underline">Sign in</button>
+                <button type="button" onClick={() => setMode("login")} className="font-bold text-[#80620f] hover:underline">Sign in</button>
               </p>
             </form>
           )}
@@ -1083,7 +1099,12 @@ function PageTools({ children }) {
 
 function AdminDashboard({ calc, data, setPage }) {
   const s = calc.stats;
+  const month = thisMonth();
   const pending = data.loans.filter((l) => l.status === "PENDING").length;
+  const savingsMembers = new Set(data.savings.filter((saving) => saving.month === month && Number(saving.normalSaving) > 0).map((saving) => Number(saving.memberId)));
+  const ingobokaMembers = new Set(data.ingoboka.filter((item) => item.month === month && Number(item.amount) > 0).map((item) => Number(item.memberId)));
+  const reviewedLoans = data.loans.filter((loan) => loan.status !== "PENDING").length;
+  const memberCount = data.members.length;
   const metrics = [
     ["Members", s.totalMembers],
     ["Total savings", money(s.totalSav)],
@@ -1104,13 +1125,13 @@ function AdminDashboard({ calc, data, setPage }) {
   return (
     <div className="space-y-4">
       <div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-[#064e3b] to-[#0f766e] px-4 py-4 text-white sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#ead78f] bg-[#fff9e8] px-4 py-4 text-slate-900 sm:px-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-100/80">Available cash</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{money(s.availableCash)}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Available cash</p>
+            <p className="mt-1 text-xl font-bold tabular-nums sm:text-2xl">{money(s.availableCash)}</p>
           </div>
-          <div className="rounded-md border border-white/20 bg-white/10 px-3 py-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-100/75">Pending loans</p>
+          <div className="border border-[#ead78f] bg-white px-3 py-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Pending loans</p>
             <p className="mt-0.5 text-lg font-bold tabular-nums">{pending}</p>
           </div>
         </div>
@@ -1123,6 +1144,26 @@ function AdminDashboard({ calc, data, setPage }) {
           ))}
         </div>
       </div>
+      <Card title={`Progress overview · ${month}`}>
+        <div className="grid gap-3 md:grid-cols-3">
+          <ProgressRing
+            label="Monthly savings"
+            percent={percentOf(savingsMembers.size, memberCount)}
+            detail={`${savingsMembers.size} of ${memberCount} members recorded a saving`}
+          />
+          <ProgressRing
+            label="Ingoboka"
+            percent={percentOf(ingobokaMembers.size, memberCount)}
+            detail={`${ingobokaMembers.size} of ${memberCount} members contributed`}
+            accent="yellow"
+          />
+          <ProgressRing
+            label="Loan decisions"
+            percent={percentOf(reviewedLoans, data.loans.length)}
+            detail={`${reviewedLoans} of ${data.loans.length} applications reviewed`}
+          />
+        </div>
+      </Card>
       <div className="grid gap-4 xl:grid-cols-3">
         <Card title="Recent savings" className="xl:col-span-2">
           <DataTable
@@ -1140,7 +1181,7 @@ function AdminDashboard({ calc, data, setPage }) {
           <div className="space-y-2">
             {actions.map(([id, label]) => (
               <button key={id} type="button" onClick={() => setPage(id)}
-                className="w-full cursor-pointer rounded-md border border-slate-200 px-4 py-2.5 text-left text-sm font-semibold text-[#0038a8] hover:border-[#0038a8] hover:bg-blue-50">
+                className="w-full cursor-pointer border border-slate-200 px-4 py-2.5 text-left text-sm font-semibold text-[#735708] hover:border-[#c99c12] hover:bg-[#fff9e8]">
                 {label}
               </button>
             ))}
@@ -1414,7 +1455,7 @@ function AdminSavings({ calc, data, run, notify }) {
         </div>
         {m && (
           <p className="mt-3 text-sm text-slate-700">
-            Savings <strong>{money(normal)}</strong> + penalty <strong className={late ? "text-[#ea580c]" : ""}>{money(penalty)}</strong> = total received <strong className="text-[#15803d]">{money(normal + penalty)}</strong>
+            Savings <strong>{money(normal)}</strong> + penalty <strong className={late ? "text-[#956d12]" : ""}>{money(penalty)}</strong> = total received <strong className="text-[#80620f]">{money(normal + penalty)}</strong>
           </p>
         )}
       </Card>
@@ -1530,7 +1571,7 @@ function AdminLoans({ calc, data, run, notify }) {
               <tbody className="divide-y divide-slate-100">
                 <tr><th className="bg-slate-50 px-3 py-2 text-left font-semibold">12-month saving limit</th><td className="px-3 py-2 text-right">{money(limit)}</td></tr>
                 <tr><th className="bg-slate-50 px-3 py-2 text-left font-semibold">Outstanding loan</th><td className="px-3 py-2 text-right">{money(existing)}</td></tr>
-                <tr><th className="bg-slate-50 px-3 py-2 text-left font-semibold">Available capacity</th><td className="px-3 py-2 text-right font-bold text-[#15803d]">{money(available)}</td></tr>
+                <tr><th className="bg-slate-50 px-3 py-2 text-left font-semibold">Available capacity</th><td className="px-3 py-2 text-right font-bold text-[#80620f]">{money(available)}</td></tr>
                 <tr><th className="bg-slate-50 px-3 py-2 text-left font-semibold">First-month interest (2%)</th><td className="px-3 py-2 text-right">{money((Number(form.amount) || 0) * LOAN_RATE)}</td></tr>
               </tbody>
             </table>
@@ -1862,7 +1903,7 @@ function AdminDatabase({ calc, data, run, notify }) {
             <Btn variant="danger" onClick={reset}><Trash2 className="h-4 w-4" /> Delete all records</Btn>
           </div>
           <h3 className="mb-2 mt-6 text-sm font-bold text-slate-700">Restore a backup</h3>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#0038a8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#002878]">
+          <label className="inline-flex cursor-pointer items-center gap-2 bg-[#f5d14c] px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-[#e7bd27]">
             <Upload className="h-4 w-4" /> Choose backup file (.json)
             <input type="file" accept=".json,application/json" onChange={restore} className="hidden" />
           </label>
@@ -1917,7 +1958,7 @@ function AdminUsers({ data, run, notify, showSecret }) {
       <Card title="Member login accounts">
         <DataTable
           columns={[
-            { label: "Member ID", render: (m) => <strong className="text-[#0038a8]">{m.registrationNumber}</strong> },
+            { label: "Member ID", render: (m) => <strong className="text-[#80620f]">{m.registrationNumber}</strong> },
             { label: "Name", key: "fullName" },
             { label: "Phone", key: "phone" },
             { label: "Action", render: (m) => <Btn size="sm" variant="light" onClick={() => resetMember(m)}><KeyRound className="h-3.5 w-3.5" /> New password</Btn> },
@@ -1936,6 +1977,17 @@ function AdminUsers({ data, run, notify, showSecret }) {
 function MemberHome({ calc, member, data, run, notify, setPage }) {
   const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirm: "" });
   const timeline = calc.timeline(member.id);
+  const month = thisMonth();
+  const thisMonthSavings = sum(
+    data.savings.filter((saving) => Number(saving.memberId) === Number(member.id) && saving.month === month),
+    (saving) => saving.normalSaving
+  );
+  const thisMonthIngoboka = sum(
+    data.ingoboka.filter((item) => Number(item.memberId) === Number(member.id) && item.month === month),
+    (item) => item.amount
+  );
+  const monthlyGoal = calc.monthlySaving(member);
+  const twelveMonthGoal = calc.twelveMonthSaving(member);
 
   const changePw = async (e) => {
     e.preventDefault();
@@ -1961,19 +2013,40 @@ function MemberHome({ calc, member, data, run, notify, setPage }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4 rounded-md border-b-4 border-[#15803d] bg-[#0038a8] p-5 text-white">
+      <div className="flex items-center justify-between gap-4 border-b-4 border-[#b58a25] bg-[#fff9e8] p-5 text-slate-900">
         <div>
           <h2 className="text-lg font-bold">DUFASHANYE BAREZI AGAHENEREZO</h2>
-          <p className="mt-1 text-white/90">Murakaza neza muri DBA, <strong>{member.fullName}</strong> ({member.registrationNumber}).</p>
+          <p className="mt-1 text-slate-700">Murakaza neza muri DBA, <strong>{member.fullName}</strong> ({member.registrationNumber}).</p>
         </div>
         {member.passportPhoto
           ? <img src={member.passportPhoto} alt="Your passport" className="h-16 w-16 shrink-0 rounded-md border-2 border-white object-cover" />
-          : <img src={logo} alt="DBA logo" className="h-14 w-auto shrink-0 rounded-md bg-white p-1" />}
+          : <img src={logo} alt="DBA logo" className="h-16 w-auto shrink-0 object-contain" />}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map(([l, v, tone]) => <Stat key={l} label={l} value={v} tone={tone} />)}
       </div>
+
+      <Card title={`My progress · ${month}`}>
+        <div className="grid gap-3 md:grid-cols-3">
+          <ProgressRing
+            label="Monthly savings"
+            percent={percentOf(thisMonthSavings, monthlyGoal)}
+            detail={`${money(thisMonthSavings)} of ${money(monthlyGoal)} recorded`}
+          />
+          <ProgressRing
+            label="Ingoboka"
+            percent={percentOf(thisMonthIngoboka, INGOBOKA_VALUE)}
+            detail={`${money(thisMonthIngoboka)} of ${money(INGOBOKA_VALUE)} recorded`}
+            accent="yellow"
+          />
+          <ProgressRing
+            label="Savings toward 12-month loan limit"
+            percent={percentOf(calc.savingsTotal(member.id), twelveMonthGoal)}
+            detail={`${money(calc.savingsTotal(member.id))} of ${money(twelveMonthGoal)} saved`}
+          />
+        </div>
+      </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Btn className="w-full rounded-md py-3" onClick={() => setPage("memberLoanApplication")}><Banknote className="h-4 w-4" /> Request a loan</Btn>
@@ -2337,16 +2410,16 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
                   setPage(id);
                   setWorkspaceMenuOpen(false);
                 }}
-                className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2.5 text-left transition ${active.id === id ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-emerald-700 hover:text-white"}`}
+                className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2.5 text-left transition ${active.id === id ? "bg-[#f5d14c] text-slate-900" : "bg-slate-100 text-slate-600 hover:bg-[#fff3c4] hover:text-[#735708]"}`}
               >
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${active.id === id ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600"}`}>
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${active.id === id ? "bg-[#e7bd27] text-slate-900" : "bg-slate-100 text-slate-600"}`}>
                   <Icon className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{label}</span>
                   <span className="mt-0.5 block truncate text-xs text-slate-500">{descriptions[id]}</span>
                 </span>
-                {active.id === id && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />}
+                {active.id === id && <CheckCircle2 className="h-4 w-4 shrink-0 text-[#80620f]" />}
               </button>
             ))}
           </div>
@@ -2360,7 +2433,7 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
           <nav className="space-y-0.5">
             {nav.map(({ id, label, icon: Icon }) => (
               <button key={id} type="button" onClick={() => { setPage(id); setMenuOpen(false); }}
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm font-semibold transition ${active.id === id ? "bg-[#0038a8] text-white" : "text-slate-700 hover:bg-slate-100 hover:text-[#0038a8]"}`}>
+                className={`flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm font-semibold transition ${active.id === id ? "bg-[#f5d14c] text-slate-900" : "text-slate-700 hover:bg-[#fff9e8] hover:text-[#735708]"}`}>
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="truncate">{label}</span>
               </button>
@@ -2369,17 +2442,17 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
         </aside>
 
         <section className="w-full min-w-0 flex-1 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0038a8] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#e7bd27] pb-3">
             <div>
-              <span className="text-xs font-bold uppercase tracking-wide text-[#15803d]">{user.role} workspace</span>
+              <span className="text-xs font-bold uppercase tracking-wide text-[#80620f]">{user.role} workspace</span>
               <h1 className="text-2xl font-bold text-slate-900">{active.label}</h1>
             </div>
-            <span className="rounded-md bg-slate-100 px-3 py-1.5 text-xs font-bold text-[#0038a8]">{lang === "en" ? "English" : "Kinyarwanda"}</span>
+            <span className="bg-[#fff9e8] px-3 py-1.5 text-xs font-bold text-[#735708]">{lang === "en" ? "English" : "Kinyarwanda"}</span>
           </div>
           {!isAdmin && !member ? (
             <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Your member record could not be found. Please sign in again.</p>
           ) : (
-            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} />
+            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} setPage={setPage} />
           )}
         </section>
       </div>
@@ -2496,7 +2569,7 @@ export default function Home() {
   if (booting) {
     return (
       <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-4 text-slate-500">
-        <img src={logo} alt="DBA" className="h-16 w-auto" />
+        <img src={logo} alt="DBA" className="h-16 w-16 rounded-full object-cover" />
         <Spinner className="h-6 w-6 text-emerald-700" />
         <span>Loading DBA...</span>
       </div>
@@ -2504,10 +2577,10 @@ export default function Home() {
   }
 
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-slate-50 text-[15px] leading-normal text-slate-900" style={{ fontFamily: "'Figtree', 'Segoe UI', system-ui, sans-serif" }}>
+    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-slate-50 text-sm leading-normal text-slate-900" style={{ fontFamily: "'Figtree', 'Segoe UI', system-ui, sans-serif" }}>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap'); html{scroll-behavior:smooth} @media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}`}</style>
 
-      {pendingRequests > 0 && (
+      {pendingRequests > 0 && !authModal && (
         <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-[65] flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-lg">
           <Spinner className="text-emerald-700" />
           <span>Working...</span>
@@ -2515,7 +2588,7 @@ export default function Home() {
       )}
 
       {toast && (
-        <div role="status" className={`fixed right-4 top-4 z-[70] flex max-w-sm items-start gap-2.5 rounded-md px-4 py-3 text-sm font-semibold text-white shadow-lg ${toast.type === "error" ? "bg-[#ea580c]" : "bg-[#15803d]"}`}>
+        <div role="status" className={`fixed right-4 top-4 z-[70] flex max-w-sm items-start gap-2.5 rounded-md px-4 py-3 text-sm font-semibold text-slate-900 shadow-lg ${toast.type === "error" ? "bg-[#e7bd27]" : "bg-[#f5d14c]"}`}>
           {toast.type === "error" ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}
           <span>{toast.msg}</span>
         </div>
