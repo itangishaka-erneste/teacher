@@ -10,7 +10,6 @@
  *   JWT_SECRET=a-long-random-string
  *   ADMIN_USERNAME=admin
  *   ADMIN_PASSWORD="choose-a-strong-password"   (quote it if it contains #)
- *   RESET_ADMIN=false                           (set true once to force-reset after initial sync)
  *   GOOGLE_CLIENT_ID=your-google-oauth-client-id
  *   GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
  *   GOOGLE_REDIRECT_URI=https://your-api.example.com/api/auth/google/callback
@@ -1551,19 +1550,11 @@ async function prepareDatabase(attempt = 1) {
 
     const adminUser = String(ADMIN_USERNAME || "admin").trim();
     const adminPass = String(ADMIN_PASSWORD || "").trim();
-    const forceReset = String(process.env.RESET_ADMIN || "").trim().toLowerCase() === "true";
-    let credentialsWereInitialized = false;
     const c = await pool.connect();
     try {
       await c.query("BEGIN");
       await c.query("SELECT pg_advisory_xact_lock($1)", [840216]);
-      const { rows: setup } = await c.query(
-        "SELECT value FROM dba_admin_settings WHERE key = 'admin_credentials_initialized'"
-      );
-      credentialsWereInitialized = setup.length > 0;
-      const shouldSync = forceReset || setup.length === 0;
-
-      if (adminPass && shouldSync) {
+      if (adminPass) {
         const hash = await bcrypt.hash(adminPass, 10);
         const upd = await c.query(
           "UPDATE admin_users SET password_hash = $1 WHERE LOWER(username) = LOWER($2)",
@@ -1573,7 +1564,7 @@ async function prepareDatabase(attempt = 1) {
           const { rows: admins } = await c.query(
             "SELECT id FROM admin_users ORDER BY id FOR UPDATE"
           );
-          if (forceReset && admins.length === 1) {
+          if (admins.length === 1) {
             await c.query(
               "UPDATE admin_users SET username = $1, password_hash = $2 WHERE id = $3",
               [adminUser, hash, admins[0].id]
@@ -1589,11 +1580,6 @@ async function prepareDatabase(attempt = 1) {
         } else {
           console.log(`Administrator "${adminUser}" credentials synced from environment.`);
         }
-        await c.query(
-          `INSERT INTO dba_admin_settings (key, value)
-           VALUES ('admin_credentials_initialized', 'true')
-           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
-        );
       }
       await c.query("COMMIT");
     } catch (e) {
@@ -1610,11 +1596,6 @@ async function prepareDatabase(attempt = 1) {
     const { rows } = await pool.query("SELECT COUNT(*)::int AS n FROM admin_users");
     if (!adminPass && rows[0].n === 0) {
       console.warn("No admin exists and ADMIN_PASSWORD is not set - set it and restart.");
-    } else if (adminPass && credentialsWereInitialized && !forceReset) {
-      console.warn(
-        "ADMIN_PASSWORD is set, but the existing admin password was not changed. " +
-          "Set RESET_ADMIN=true and restart once to sync it."
-      );
     }
 
     const list = await pool.query("SELECT username FROM admin_users ORDER BY id");
