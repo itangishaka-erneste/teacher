@@ -5,8 +5,9 @@ import {
   UserPlus, HelpCircle, Lock, CheckCircle2, AlertCircle, Globe, ArrowRight, Menu, X,
   ChevronDown, ChevronUp, Calculator, ArrowLeftRight, Upload, Phone, ClipboardList,
   RotateCcw, Eye, Pencil, KeyRound, Plus, MessageSquareText, Send, Clock3,
+  BookOpen,
 } from "lucide-react";
-import logo from "./assets/logo.webp";
+import logo from "./assets/lo.webp";
 const authSidebarImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTEtURuy2fQoB-YQzMCsVJtsxIV0Wrr66N3TXdR1uRgC7N5SOUBGGdE-Ljr&s=10";
 const landingHeroImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT7NG-AxTdmCESH2fLY5jDigRQqVWqtJDbRM50zSZqpiMOKE8qQl2W0suc&s=10";
 const savingsOverviewImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSjltqvkQBpSXN42MJHwh9v2QHE6e8x-bnSyK6yRyXfFJYVLdOe83LV0mo&s=10";
@@ -999,9 +1000,9 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-3 py-2 sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <img src={logo} alt="DBA logo" className="h-12 w-12 shrink-0 rounded-full object-cover" />
+          <img src={logo} alt="DBA logo" className={`shrink-0 rounded-full object-cover ${user ? "h-12 w-12" : "h-16 w-16"}`} />
           <div className="min-w-0">
-            <div className="truncate text-xs font-bold text-[#166534] sm:text-sm">{t.org}</div>
+            <div className="text-sm font-extrabold leading-tight text-[#166534] sm:text-lg">{t.org}</div>
           </div>
         </div>
 
@@ -1068,6 +1069,25 @@ function Header({ t, lang, setLang, user, member, openAuth, onLogout, menuOpen, 
           )}
         </div>
       </div>
+
+      {!user && <>
+        <div className="overflow-hidden border-t border-emerald-100 bg-emerald-50 py-2 text-lg font-extrabold tracking-wide text-emerald-900 sm:text-xl" aria-label="Ubumwe, iterambere, gukorera hamwe">
+          <div className="dba-marquee flex w-max min-w-full justify-around gap-12 whitespace-nowrap px-6">
+            <span aria-hidden="true">UBUMWE - ITERAMBERE - GUKORERA HAMWE</span>
+            <span aria-hidden="true">UBUMWE - ITERAMBERE - GUKORERA HAMWE</span>
+          </div>
+        </div>
+        <style>{`
+          @keyframes dba-marquee-scroll {
+            from { transform: translateX(0); }
+            to { transform: translateX(-50%); }
+          }
+          .dba-marquee { animation: dba-marquee-scroll 18s linear infinite; }
+          @media (prefers-reduced-motion: reduce) {
+            .dba-marquee { animation: none; }
+          }
+        `}</style>
+      </>}
 
       {!user && menuOpen && (
         <div className="absolute inset-x-3 top-full z-50 mt-2 overflow-hidden rounded-md border border-slate-200 bg-white shadow-xl shadow-slate-900/15 sm:left-auto sm:right-6 sm:w-[min(26rem,calc(100vw-3rem))] lg:hidden">
@@ -2159,6 +2179,16 @@ function AdminPenalties({ data, run, notify, selectedYear }) {
   );
 }
 
+function hasFinancialYearActivity(summary) {
+  return [
+    "yearUmugabane",
+    "yearUbwizigame",
+    "yearSavings",
+    "yearPenalties",
+    "yearInterest",
+  ].some((key) => Number(summary?.[key]) > 0);
+}
+
 function AdminFinancialYear({ selectedYear }) {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
@@ -2179,6 +2209,8 @@ function AdminFinancialYear({ selectedYear }) {
 
   const selectedSummary = summary?.year === selectedYear ? summary : null;
   const totals = selectedSummary?.totals;
+  const yearMembers = selectedSummary?.members.filter(hasFinancialYearActivity) || [];
+  const hasYearRecords = hasFinancialYearActivity(totals);
   return (
     <div className="space-y-5">
       <p className="text-sm text-slate-600">
@@ -2186,6 +2218,8 @@ function AdminFinancialYear({ selectedYear }) {
       </p>
       {error?.year === selectedYear && <Note tone="orange">{error.message}</Note>}
       {loading && <p role="status" className="text-sm text-slate-500">Loading financial year records...</p>}
+      {!loading && !error && selectedSummary && !hasYearRecords &&
+        <p role="status" className="text-sm text-slate-500">No records yet for {selectedYear}.</p>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label={`${selectedYear} savings`} value={money(totals?.yearSavings)} tone="green" />
         <Stat label={`Cumulative savings since 2025`} value={money(totals?.cumulativeSavings)} tone="green" />
@@ -2200,7 +2234,7 @@ function AdminFinancialYear({ selectedYear }) {
           { label: "Total savings cumulative", right: true, render: (row) => money(row.cumulativeSavings) },
           { label: "Penalties cumulative", right: true, render: (row) => money(row.cumulativePenalties) },
           { label: "Interest cumulative", right: true, render: (row) => money(row.cumulativeInterest) },
-        ]} rows={selectedSummary?.members || []} empty={loading ? "Loading records..." : "No members or financial records found."} />
+        ]} rows={yearMembers} empty={loading ? "Loading records..." : `No records yet for ${selectedYear}.`} />
       </Card>
     </div>
   );
@@ -2461,6 +2495,15 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
   const yearSavings = data.savings.filter(
     (saving) => Number(saving.memberId) === Number(member.id) && saving.month.startsWith(viewYear)
   );
+  const yearIngoboka = data.ingoboka.filter(
+    (item) => Number(item.memberId) === Number(member.id) && item.month.startsWith(viewYear)
+  );
+  const memberYearRepayments = data.repayments
+    .filter((repayment) => String(repayment.date).startsWith(viewYear))
+    .filter((repayment) => {
+      const loan = data.loans.find((item) => Number(item.id) === Number(repayment.loanId));
+      return Number(loan?.memberId) === Number(member.id);
+    });
   const memberPenaltyRecords = [
     ...yearSavings.filter((saving) => saving.penalty > 0).map((saving) => ({
       id: `saving-penalty-${saving.id}`, date: saving.paymentDate, type: "Late savings penalty",
@@ -2477,6 +2520,7 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
       return Number(loan?.memberId) === Number(member.id);
     });
   const memberYearSummary = yearSummary?.year === Number(viewYear) ? yearSummary.members?.[0] : null;
+  const memberHasYearRecords = hasFinancialYearActivity(memberYearSummary);
   const month = thisMonth();
   const thisMonthSavings = sum(
     data.savings.filter((saving) => Number(saving.memberId) === Number(member.id) && saving.month === month),
@@ -2559,6 +2603,8 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
         </div>
         {yearError?.year === Number(viewYear) && <Note tone="orange">{yearError.message}</Note>}
         {yearLoading && <p role="status" className="mb-4 text-sm text-slate-500">Loading your financial year...</p>}
+        {!yearLoading && !yearError && isFinancialYear(viewYear) && memberYearSummary && !memberHasYearRecords &&
+          <p role="status" className="mb-4 text-sm text-slate-500">No records yet for {viewYear}.</p>}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label={`${viewYear} Umugabane`} value={money(memberYearSummary?.yearUmugabane)} tone="blue" />
           <Stat label={`Umugabane saved since 2025`} value={money(memberYearSummary?.cumulativeUmugabane)} tone="green" />
@@ -2612,6 +2658,18 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
         />
       </Card>
 
+      <Card title={`${viewYear} Ingoboka contributions`}>
+        <DataTable
+          columns={[
+            { label: "Payment date", key: "paymentDate" },
+            { label: "Contribution month", key: "month" },
+            { label: "Amount", right: true, render: (item) => <strong>{money(item.amount)}</strong> },
+          ]}
+          rows={yearIngoboka}
+          empty={`No Ingoboka contributions have been recorded for ${viewYear}.`}
+        />
+      </Card>
+
       <Card title={`My monthly records · ${viewYear}`}>
         <DataTable
           columns={[
@@ -2650,6 +2708,20 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
         </Card>
       </div>
 
+      <Card title={`${viewYear} loan repayments`}>
+        <DataTable
+          columns={[
+            { label: "Payment date", key: "date" },
+            { label: "Loan", render: (repayment) => `#${repayment.loanId}` },
+            { label: "Capital paid", right: true, render: (repayment) => money(repayment.principalPaid) },
+            { label: "Interest paid", right: true, render: (repayment) => money(repayment.interestPaid) },
+            { label: "Total paid", right: true, render: (repayment) => <strong>{money(Number(repayment.principalPaid) + Number(repayment.interestPaid))}</strong> },
+          ]}
+          rows={memberYearRepayments}
+          empty={`No loan repayments have been recorded for ${viewYear}.`}
+        />
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Change password / Hindura ijambo ry'ibanga">
           <form onSubmit={changePw} className="space-y-4">
@@ -2682,6 +2754,10 @@ function MemberProfile({ member, run, notify }) {
     nextOfKin: member.nextOfKin || {},
   }));
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const setAddress = (key) => (e) => setF((p) => ({
+    ...p,
+    address: { ...p.address, [key]: e.target.value },
+  }));
 
   const save = async (e) => {
     e.preventDefault();
@@ -2698,6 +2774,17 @@ function MemberProfile({ member, run, notify }) {
           <Field label="Phone number" value={f.phone} onChange={set("phone")} placeholder="0788000000" required />
           <Field label="Email address" type="email" value={f.email} onChange={set("email")} placeholder="e.g. jean@example.com" />
           <Field label="National ID (optional)" value={f.nationalId} onChange={set("nationalId")} placeholder="Enter national ID" />
+        </div>
+        <h3 className="mb-3 mt-6 font-semibold text-slate-800">Home address</h3>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {["district", "sector", "cell", "village"].map((key) => (
+            <Field
+              key={key}
+              label={key.charAt(0).toUpperCase() + key.slice(1)}
+              value={f.address[key] || ""}
+              onChange={setAddress(key)}
+            />
+          ))}
         </div>
       </Card>
       <Btn type="submit" variant="success" size="lg">Save profile</Btn>
@@ -2897,11 +2984,41 @@ function AdminMessages({ data, calc, run, notify }) {
   );
 }
 
+function RulesDocument() {
+  return (
+    <div className="space-y-5">
+      <Card
+        title="Amategeko Shingiro"
+        action={
+          <a
+            href="/amategeko.pdf"
+            download="amategeko.pdf"
+            className="inline-flex items-center gap-2 rounded-md bg-emerald-700 px-3 py-2 text-sm font-bold text-white transition hover:bg-emerald-800"
+          >
+            <Download className="h-4 w-4" />
+            Download PDF
+          </a>
+        }
+      >
+        <p className="mb-4 text-sm text-slate-600">
+          View or download the cooperative&apos;s Amategeko Shingiro document.
+        </p>
+        <iframe
+          src="/amategeko.pdf"
+          title="Amategeko Shingiro PDF"
+          className="h-[75vh] min-h-[480px] w-full rounded-md border border-slate-200"
+        />
+      </Card>
+    </div>
+  );
+}
+
 /* =====================================================================
    WORKSPACE
 ===================================================================== */
 const ADMIN_NAV = [
   { id: "dashboard", label: "Dashboard", icon: HomeIcon, View: AdminDashboard },
+  { id: "rules", label: "Amategeko Shingiro", icon: BookOpen, View: RulesDocument },
   { id: "financialYear", label: "Financial year", icon: Calculator, View: AdminFinancialYear },
   { id: "members", label: "Members", icon: Users, View: AdminMembers },
   { id: "savings", label: "Savings", icon: Wallet, View: AdminSavings },
@@ -2917,6 +3034,7 @@ const ADMIN_NAV = [
 ];
 const MEMBER_NAV = [
   { id: "memberHome", label: "Ahabanza / Home", icon: HomeIcon, View: MemberHome },
+  { id: "rules", label: "Amategeko Shingiro", icon: BookOpen, View: RulesDocument },
   { id: "memberLoanApplication", label: "Gusaba Inguzanyo / Loans", icon: Banknote, View: MemberLoans },
   { id: "memberHelp", label: "Ubufasha / Help", icon: HelpCircle, View: MemberHelp },
   { id: "memberRegistration", label: "Kwiyandikisha / Profile", icon: UserPlus, View: MemberProfile },
@@ -2940,6 +3058,7 @@ function Workspace({ user, member, data, setData, calc, page, setPage, setMenuOp
   };
   const descriptions = {
     dashboard: "Overview and recent activity",
+    rules: "View or download the cooperative rules",
     financialYear: "Yearly and cumulative member savings",
     members: "Member accounts and records",
     savings: "Record and review contributions",
