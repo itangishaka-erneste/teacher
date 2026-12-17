@@ -470,6 +470,10 @@ app.get("/", (req, res) => res.status(200).send("DBA Tontine API is running."));
 // All routes live on one router mounted at /api AND at / so both URL styles work.
 const r = express.Router();
 
+r.get("/", (req, res) => {
+  res.json({ ok: true, message: "DBA Tontine API is running." });
+});
+
 r.get("/health", h(async (req, res) => {
   await pool.query("SELECT 1");
   res.json({ ok: true, time: new Date().toISOString() });
