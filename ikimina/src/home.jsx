@@ -8,16 +8,20 @@ import {
   BookOpen,
 } from "lucide-react";
 import logo from "./assets/lo.webp";
+import amategekoPdf from "./assets/amategeko.pdf";
 const authSidebarImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTEtURuy2fQoB-YQzMCsVJtsxIV0Wrr66N3TXdR1uRgC7N5SOUBGGdE-Ljr&s=10";
-const landingHeroImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT7NG-AxTdmCESH2fLY5jDigRQqVWqtJDbRM50zSZqpiMOKE8qQl2W0suc&s=10";
+const landingHeroImage = "https://tse4.mm.bing.net/th/id/OIP.29SFXXIq6em3kdwSjBoyvQHaEJ?r=0&rs=1&pid=ImgDetMain&o=7&rm=3";
 const savingsOverviewImage = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSjltqvkQBpSXN42MJHwh9v2QHE6e8x-bnSyK6yRyXfFJYVLdOe83LV0mo&s=10";
 
 /* =====================================================================
    CONFIG
-   VITE_API_URL may be "https://your-api.onrender.com" or ".../api" - both work.
+   Set VITE_API_URL to the deployed API base in production; an /api suffix is optional.
 ===================================================================== */
 const API_URL = (() => {
-  const raw = ((import.meta.env && import.meta.env.VITE_API_URL) || "http://localhost:5000/api").trim();
+  const configured = (import.meta.env && import.meta.env.VITE_API_URL) || "";
+  const raw = (configured || (import.meta.env.DEV ? "http://localhost:5000/api" : "")).trim();
+  if (!raw || (import.meta.env.PROD && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(raw)))
+    return "";
   const clean = raw.replace(/\/+$/, "");
   return /\/api$/.test(clean) ? clean : `${clean}/api`;
 })();
@@ -39,6 +43,8 @@ const setToken = (v) => { try { localStorage.setItem(TOKEN_KEY, v); } catch { /*
 const clearToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } };
 
 async function api(path, { method = "GET", body } = {}) {
+  if (!API_URL)
+    throw new Error("Backend URL is not configured. Set VITE_API_URL to your deployed API address.");
   const token = getToken();
   let res;
   window.dispatchEvent(new CustomEvent("dba:request", { detail: 1 }));
@@ -2991,7 +2997,7 @@ function RulesDocument() {
         title="Amategeko Shingiro"
         action={
           <a
-            href="/amategeko.pdf"
+            href={amategekoPdf}
             download="amategeko.pdf"
             className="inline-flex items-center gap-2 rounded-md bg-emerald-700 px-3 py-2 text-sm font-bold text-white transition hover:bg-emerald-800"
           >
@@ -3004,7 +3010,7 @@ function RulesDocument() {
           View or download the cooperative&apos;s Amategeko Shingiro document.
         </p>
         <iframe
-          src="/amategeko.pdf"
+          src={amategekoPdf}
           title="Amategeko Shingiro PDF"
           className="h-[75vh] min-h-[480px] w-full rounded-md border border-slate-200"
         />

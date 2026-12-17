@@ -1537,7 +1537,7 @@ app.use((err, req, res, next) => {
   }
   if (err.code === "23503") return res.status(400).json({ error: "A related record was not found." });
 
-  console.error(err);
+  console.error(`Unhandled API error for ${req.method} ${req.path}:`, err);
   res.status(500).json({ error: "Server error. Please try again." });
 });
 
