@@ -39,7 +39,7 @@ const {
   DATABASE_URL,
   JWT_SECRET,
   JWT_EXPIRES_IN = "8h",
-  CLIENT_ORIGIN = "http://localhost:5173",
+  CLIENT_ORIGIN = "http://localhost:5173,https://dbayacu.vercel.app",
   ADMIN_USERNAME = "admin",
   ADMIN_PASSWORD,
   GOOGLE_CLIENT_ID,
