@@ -107,7 +107,7 @@ function openPrint(title, body) {
 /* =====================================================================
    DOMAIN CALCULATIONS
 ===================================================================== */
-function makeCalc({ members, savings, ingoboka, loans, repayments, expenses }) {
+function makeCalc({ members, savings, ingoboka, loans, repayments, expenses, penaltyCharges = [] }) {
   const memberById = (id) => members.find((m) => Number(m.id) === Number(id));
   const totalShares = (m) => (Number(m?.umugabane) || 1) + (Number(m?.ubwizigame) || 0);
   const monthlySaving = (m) =>
@@ -117,7 +117,11 @@ function makeCalc({ members, savings, ingoboka, loans, repayments, expenses }) {
   const forMember = (arr, id) => arr.filter((x) => Number(x.memberId) === Number(id));
   const savingsTotal = (id) => sum(forMember(savings, id), (s) => s.normalSaving);
   const ingobokaTotal = (id) => sum(forMember(ingoboka, id), (i) => i.amount);
-  const penaltiesTotal = (id) => sum(forMember(savings, id), (s) => s.penalty);
+  const penaltiesTotal = (id) =>
+    sum(forMember(savings, id), (s) => s.penalty) +
+    sum(forMember(penaltyCharges, id), (charge) => charge.amount);
+  const memberInterestPaid = (id) =>
+    sum(loans.filter((loan) => Number(loan.memberId) === Number(id)), (loan) => interestPaid(loan.id));
 
   const loanReps = (loanId) => repayments.filter((r) => Number(r.loanId) === Number(loanId));
   const principalPaid = (loanId) => sum(loanReps(loanId), (r) => r.principalPaid);
@@ -147,12 +151,21 @@ function makeCalc({ members, savings, ingoboka, loans, repayments, expenses }) {
 
   const totalSav = sum(savings, (s) => s.normalSaving);
   const totalIng = sum(ingoboka, (i) => i.amount);
-  const totalPen = sum(savings, (s) => s.penalty);
+  const totalPen = sum(savings, (s) => s.penalty) + sum(penaltyCharges, (charge) => charge.amount);
   const totalExp = sum(expenses, (e) => e.amount);
   const totalInt = sum(repayments, (r) => r.interestPaid);
   const activePrincipal = sum(loans.filter((l) => l.status === "APPROVED"), principalBalance);
+  const cumulativeUmugabane = (id) => sum(
+    savings.filter((saving) =>
+      (id === undefined || Number(saving.memberId) === Number(id))
+      && String(saving.month) >= `${MIN_FINANCIAL_YEAR}-01`
+      && String(saving.paymentDate) <= today()
+    ),
+    (saving) => Number(saving.umugabane || 0) * UMUGABANE_VALUE
+  );
   const stats = {
     totalMembers: members.length, totalSav, totalIng, totalPen, totalExp, totalInt, activePrincipal,
+    cumulativeUmugabane: cumulativeUmugabane(),
     availableCash: totalSav + totalIng + totalPen + totalInt - activePrincipal - totalExp,
   };
 
@@ -160,19 +173,22 @@ function makeCalc({ members, savings, ingoboka, loans, repayments, expenses }) {
     const months = new Set();
     forMember(savings, id).forEach((s) => months.add(s.month));
     forMember(ingoboka, id).forEach((i) => months.add(i.month));
+    forMember(penaltyCharges, id).forEach((charge) => months.add(String(charge.date).slice(0, 7)));
     let cumulative = 0;
     return Array.from(months).sort().map((month) => {
       const sav = sum(forMember(savings, id).filter((s) => s.month === month), (s) => s.normalSaving);
       const ing = sum(forMember(ingoboka, id).filter((i) => i.month === month), (i) => i.amount);
-      const pen = sum(forMember(savings, id).filter((s) => s.month === month), (s) => s.penalty);
+      const pen =
+        sum(forMember(savings, id).filter((s) => s.month === month), (s) => s.penalty) +
+        sum(forMember(penaltyCharges, id).filter((charge) => String(charge.date).startsWith(month)), (charge) => charge.amount);
       cumulative += sav + ing;
       return { month, sav, ing, pen, cumulative };
     });
   };
 
   return {
-    memberById, totalShares, monthlySaving, twelveMonthSaving, savingsTotal, ingobokaTotal,
-    penaltiesTotal, principalPaid, interestPaid, principalBalance, interestAccrued, interestDue,
+    memberById, totalShares, monthlySaving, twelveMonthSaving, savingsTotal, ingobokaTotal, cumulativeUmugabane,
+    penaltiesTotal, memberInterestPaid, principalPaid, interestPaid, principalBalance, interestAccrued, interestDue,
     monthlyInterest, memberPrincipalBalance, memberLoansTotal, availableLoan, stats, timeline,
   };
 }
@@ -566,6 +582,125 @@ function MemberSelect({ members, ...props }) {
         <option key={m.id} value={m.id}>{m.registrationNumber} - {m.fullName}</option>
       ))}
     </Field>
+  );
+}
+
+function FinancialRecordEditor({ kind, record, members, loans, onSave, onClose }) {
+  const [values, setValues] = useState(() => {
+    if (kind === "saving") return {
+      memberId: record.memberId, month: record.month, paymentDate: record.paymentDate,
+      paymentTime: record.paymentTime || "00:00", amount: record.normalSaving, penalty: record.penalty,
+    };
+    if (kind === "ingoboka") return {
+      memberId: record.memberId, month: record.month, paymentDate: record.paymentDate, amount: record.amount,
+    };
+    if (kind === "penalty") return {
+      memberId: record.memberId, type: record.type, amount: record.amount, date: record.date, note: record.note || "",
+    };
+    if (kind === "loan") return {
+      memberId: record.memberId, principal: record.principal, months: record.months, rate: record.rate,
+      purpose: record.purpose || "", bankName: record.bankName || "", bankAccount: record.bankAccount || "",
+      applicationDate: record.applicationDate || "", approvedDate: record.approvedDate || "", status: record.status,
+    };
+    if (kind === "repayment") return {
+      loanId: record.loanId, principalPaid: record.principalPaid, interestPaid: record.interestPaid, date: record.date,
+    };
+    return {
+      category: record.category, amount: record.amount, date: record.date, description: record.description || "",
+    };
+  });
+  const set = (key) => (event) => setValues((current) => ({ ...current, [key]: event.target.value }));
+  const submit = (event) => {
+    event.preventDefault();
+    const body = Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [
+        key,
+        ["memberId", "loanId", "amount", "penalty", "principal", "months", "principalPaid", "interestPaid"].includes(key)
+          ? Number(value)
+          : value,
+      ])
+    );
+    if (kind === "saving") body.paymentTime = values.paymentTime;
+    onSave(body);
+  };
+  const title = {
+    saving: "Edit savings record",
+    ingoboka: "Edit Ingoboka record",
+    penalty: "Edit penalty",
+    loan: "Edit loan",
+    repayment: "Edit repayment",
+    expense: "Edit expense",
+  }[kind];
+  return (
+    <Modal title={title} icon={Pencil} onClose={onClose} wide>
+      <form onSubmit={submit} className="space-y-4">
+        {["saving", "ingoboka", "penalty", "loan"].includes(kind) && (
+          <MemberSelect label="Member" members={members} value={values.memberId} onChange={set("memberId")} required />
+        )}
+        {kind === "saving" && <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Contribution month" type="month" value={values.month} onChange={set("month")} required />
+            <Field label="Payment date" type="date" value={values.paymentDate} onChange={set("paymentDate")} required />
+            <Field label="Payment time" type="time" value={values.paymentTime} onChange={set("paymentTime")} required />
+            <Field label="Savings amount (RWF)" type="number" min={0} value={values.amount} onChange={set("amount")} required />
+            <Field label="Penalty (RWF)" type="number" min={0} value={values.penalty} onChange={set("penalty")} required />
+          </div>
+          <Note>Total received is recalculated from savings plus penalty.</Note>
+        </>}
+        {kind === "ingoboka" && <>
+          <Field label="Contribution month" type="month" value={values.month} onChange={set("month")} required />
+          <Field label="Payment date" type="date" value={values.paymentDate} onChange={set("paymentDate")} required />
+          <Field label="Amount (RWF)" type="number" min={2000} value={values.amount} onChange={set("amount")} required />
+        </>}
+        {kind === "penalty" && <>
+          <Field label="Penalty type" value={values.type} onChange={set("type")} required />
+          <Field label="Amount (RWF)" type="number" min={1} value={values.amount} onChange={set("amount")} required />
+          <Field label="Date" type="date" value={values.date} onChange={set("date")} required />
+          <Field label="Reason / note" value={values.note} onChange={set("note")} />
+        </>}
+        {kind === "loan" && <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Principal (RWF)" type="number" min={1} value={values.principal} onChange={set("principal")} required />
+            <Field label="Term (months)" type="number" min={1} max={120} value={values.months} onChange={set("months")} required />
+            <Field label="Monthly interest rate (e.g. 0.02)" type="number" min={0} max={1} step="0.001" value={values.rate} onChange={set("rate")} required />
+            <Field as="select" label="Status" value={values.status} onChange={set("status")}>
+              {["PENDING", "APPROVED", "REJECTED", "PAID"].map((status) => <option key={status}>{status}</option>)}
+            </Field>
+            <Field label="Application date" type="date" value={values.applicationDate} onChange={set("applicationDate")} />
+            <Field label="Approval date" type="date" value={values.approvedDate} onChange={set("approvedDate")} />
+            <Field label="Purpose" value={values.purpose} onChange={set("purpose")} />
+            <Field label="Bank name" value={values.bankName} onChange={set("bankName")} />
+            <Field label="Bank account" value={values.bankAccount} onChange={set("bankAccount")} />
+          </div>
+        </>}
+        {kind === "repayment" && <>
+          <Field as="select" label="Loan" value={values.loanId} onChange={set("loanId")} required>
+            <option value="">Select loan</option>
+            {loans.map((loan) => {
+              const member = members.find((item) => Number(item.id) === Number(loan.memberId));
+              return <option key={loan.id} value={loan.id}>{member?.fullName || "Member"} · #{loan.id}</option>;
+            })}
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Capital paid (RWF)" type="number" min={0} value={values.principalPaid} onChange={set("principalPaid")} required />
+            <Field label="Interest paid (RWF)" type="number" min={0} value={values.interestPaid} onChange={set("interestPaid")} required />
+          </div>
+          <Field label="Payment date" type="date" value={values.date} onChange={set("date")} required />
+        </>}
+        {kind === "expense" && <>
+          <Field as="select" label="Category" value={values.category} onChange={set("category")}>
+            {[...new Set([...EXPENSE_CATEGORIES, values.category])].map((category) => <option key={category}>{category}</option>)}
+          </Field>
+          <Field label="Amount (RWF)" type="number" min={1} value={values.amount} onChange={set("amount")} required />
+          <Field label="Date" type="date" value={values.date} onChange={set("date")} required />
+          <Field label="Description" value={values.description} onChange={set("description")} />
+        </>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+          <Btn type="submit" variant="success">Save changes</Btn>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -1054,7 +1189,7 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
           style={{ backgroundImage: `linear-gradient(145deg, rgba(240, 253, 244, .88), rgba(255, 255, 255, .76)), url("${authSidebarImage}")` }}
         >
           <div className="relative">
-            <img src={logo} alt="DBA" className="h-20 w-20 rounded-full object-cover" />
+            <img src={logo} alt="DBA" className="h-80 w-80 rounded-full object-cover" />
             <h3 className="mt-6 text-xl font-bold leading-tight text-[#166534]">DUFASHANYE BAREZI AGAHENEREZO</h3>
             <p className="mt-3 text-sm leading-6 text-slate-700">Follow every contribution, keep your details current, and stay connected with the DBA team.</p>
           </div>
@@ -1064,7 +1199,7 @@ function AuthModal({ mode, setMode, onClose, onDone, notify }) {
         </aside>
         <div className="p-5 sm:p-8">
           <div className="mb-5 flex items-center gap-3 md:hidden">
-            <img src={logo} alt="DBA" className="h-12 w-12 rounded-full object-cover" />
+            <img src={logo} alt="DBA" className="h-48 w-48 rounded-full object-cover" />
             <p className="font-bold text-slate-800">Welcome to DBA</p>
           </div>
           {mode === "login" ? (
@@ -1131,15 +1266,6 @@ function AdminDashboard({ calc, data, setPage }) {
   const ingobokaMembers = new Set(data.ingoboka.filter((item) => item.month === month && Number(item.amount) > 0).map((item) => Number(item.memberId)));
   const reviewedLoans = data.loans.filter((loan) => loan.status !== "PENDING").length;
   const memberCount = data.members.length;
-  const metrics = [
-    ["Members", s.totalMembers],
-    ["Total savings", money(s.totalSav)],
-    ["Ingoboka fund", money(s.totalIng)],
-    ["Penalties", money(s.totalPen)],
-    ["Loans outstanding", money(s.activePrincipal)],
-    ["Interest collected", money(s.totalInt)],
-    ["Expenses", money(s.totalExp)],
-  ];
   const dashboardMetrics = [
     { label: "Members", value: s.totalMembers, icon: Users, tone: "green" },
     { label: "Total savings", value: money(s.totalSav), icon: Wallet, tone: "yellow" },
@@ -1148,6 +1274,7 @@ function AdminDashboard({ calc, data, setPage }) {
     { label: "Loans outstanding", value: money(s.activePrincipal), icon: Banknote, tone: "orange" },
     { label: "Interest collected", value: money(s.totalInt), icon: Receipt, tone: "yellow" },
     { label: "Expenses", value: money(s.totalExp), icon: FileBarChart2, tone: "green" },
+    { label: "Umugabane cumulative since Jan 2025", value: money(s.cumulativeUmugabane), icon: Wallet, tone: "yellow" },
   ];
   const actions = [
     ["members", "Register a new member"],
@@ -1183,9 +1310,9 @@ function AdminDashboard({ calc, data, setPage }) {
                 ? "border-yellow-200 bg-yellow-50 text-amber-700"
                 : "border-emerald-200 bg-emerald-50 text-emerald-700";
             return (
-              <div key={label} className="min-w-0 rounded-md border border-slate-200 bg-white p-3 transition hover:-translate-y-0.5 hover:shadow-sm sm:p-4">
-                <div className="flex items-center justify-between gap-2"><p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 sm:text-[11px]">{label}</p><span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${styles}`}><Icon className="h-4 w-4" /></span></div>
-                <p className="mt-2 truncate text-base font-extrabold tabular-nums text-slate-900 sm:text-lg">{value}</p>
+              <div key={label} className="min-w-0 rounded-md border border-slate-200 bg-white p-2.5 transition hover:-translate-y-0.5 hover:shadow-sm sm:p-3">
+                <div className="flex items-center justify-between gap-2"><p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 sm:text-[11px]">{label}</p><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${styles}`}><Icon className="h-3.5 w-3.5" /></span></div>
+                <p className="mt-1 truncate text-sm font-extrabold tabular-nums text-slate-900 sm:text-base">{value}</p>
               </div>
             );
           })}
@@ -1246,13 +1373,23 @@ function MemberForm({ initial, onSubmit, onClose, busy }) {
     phone: initial?.phone || "",
     email: initial?.email || "",
     nationalId: initial?.nationalId || "",
+    registrationNumber: initial?.registrationNumber || "",
+    umugabane: initial?.umugabane || 1,
     ubwizigame: initial?.ubwizigame || 0,
+    adherenceMonth: initial?.adherenceMonth || thisMonth(),
+    registered: initial?.registered || today(),
+    address: initial?.address || {},
+    nextOfKin: initial?.nextOfKin || {},
     password: "",
   });
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const setNested = (group, key) => (e) => setF((p) => ({
+    ...p,
+    [group]: { ...p[group], [key]: e.target.value },
+  }));
   return (
     <form
-      onSubmit={(e) => { e.preventDefault(); onSubmit({ ...f, ubwizigame: Number(f.ubwizigame) }); }}
+      onSubmit={(e) => { e.preventDefault(); onSubmit({ ...f, umugabane: Number(f.umugabane), ubwizigame: Number(f.ubwizigame) }); }}
       className="space-y-4"
     >
       <Field label="Full names" value={f.fullName} onChange={set("fullName")} placeholder="e.g. Habimana Jean" required />
@@ -1262,11 +1399,23 @@ function MemberForm({ initial, onSubmit, onClose, busy }) {
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="National ID (optional)" value={f.nationalId} onChange={set("nationalId")} placeholder="Enter national ID" />
+        <Field label="Umugabane shares" type="number" min={1} max={10} value={f.umugabane} onChange={set("umugabane")} required />
         <UbwizigameSelect value={f.ubwizigame} onChange={set("ubwizigame")} />
       </div>
+      {isEdit && <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Member ID / registration number" value={f.registrationNumber} onChange={set("registrationNumber")} required />
+        <Field label="Starting month" type="month" value={f.adherenceMonth} onChange={set("adherenceMonth")} />
+        <Field label="Registration date" type="date" value={f.registered} onChange={set("registered")} />
+        {["district", "sector", "cell", "village"].map((key) => (
+          <Field key={`address-${key}`} label={`Address · ${key}`} value={f.address[key] || ""} onChange={setNested("address", key)} />
+        ))}
+        {["fullName", "relationship", "phone", "email", "district", "sector", "cell", "village"].map((key) => (
+          <Field key={`kin-${key}`} label={`Next of kin · ${key}`} value={f.nextOfKin[key] || ""} onChange={setNested("nextOfKin", key)} />
+        ))}
+      </div>}
       {!isEdit && <Field label="Password (leave empty to generate one)" value={f.password} onChange={set("password")} placeholder="Optional" />}
       <Note tone="green">
-        Monthly total including Ingoboka: <strong>{money(UMUGABANE_VALUE + Number(f.ubwizigame) * UBWIZIGAME_VALUE + INGOBOKA_VALUE)}</strong>
+        Monthly total including Ingoboka: <strong>{money(Number(f.umugabane) * UMUGABANE_VALUE + Number(f.ubwizigame) * UBWIZIGAME_VALUE + INGOBOKA_VALUE)}</strong>
       </Note>
       <div className="flex justify-end gap-2 pt-2">
         <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
@@ -1343,10 +1492,17 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
     setBusy(false);
     if (r) { setModal(null); notify("Member details updated."); }
   };
-  const remove = async (m) => {
-    if (!window.confirm(`Delete ${m.fullName} and all their records?`)) return;
-    const r = await run(() => api(`/members/${m.id}`, { method: "DELETE" }));
-    if (r) notify("Member deleted.");
+  const toggleMemberStatus = async (m) => {
+    const nextActive = !m.isActive;
+    const message = nextActive
+      ? `Reactivate ${m.fullName}? They will be able to sign in again.`
+      : `Suspend ${m.fullName}? Their sign-in will be blocked, but all records will be kept.`;
+    if (!window.confirm(message)) return;
+    const result = await run(() => api(`/members/${m.id}/status`, {
+      method: "PUT",
+      body: { isActive: nextActive },
+    }));
+    if (result) notify(nextActive ? "Member reactivated." : "Member suspended. Their records were retained.");
   };
 
   const s = q.toLowerCase();
@@ -1382,6 +1538,10 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
           <span className="mt-0.5 block whitespace-nowrap text-xs text-slate-500">{m.registered ? `Member since ${m.registered}` : "Savings to date"}</span>
         </div>
       ),
+    },
+    {
+      label: "Status",
+      render: (m) => <Badge tone={m.isActive ? "green" : "orange"}>{m.isActive ? "Active" : "Suspended"}</Badge>,
     },
     {
       label: "More",
@@ -1425,7 +1585,9 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
               <Btn size="sm" variant="light" onClick={() => setModal({ type: "view", m })}><Eye className="h-3.5 w-3.5" /> Full profile</Btn>
               <Btn size="sm" variant="light" onClick={() => setModal({ type: "edit", m })}><Pencil className="h-3.5 w-3.5" /> Edit</Btn>
               <Btn size="sm" variant="light" onClick={() => printStatement(calc, m.id)}><Printer className="h-3.5 w-3.5" /> Statement</Btn>
-              <Btn size="sm" variant="danger" onClick={() => remove(m)}><Trash2 className="h-3.5 w-3.5" /> Delete</Btn>
+              <Btn size="sm" variant={m.isActive ? "danger" : "success"} onClick={() => toggleMemberStatus(m)}>
+                {m.isActive ? "Suspend (keep records)" : "Reactivate"}
+              </Btn>
             </div>
           </div>
         </details>
@@ -1434,7 +1596,7 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
   ];
 
   return (
-    <Card title={`Members (${data.members.length})`}>
+    <Card title={`Members (${data.members.length}) · ${data.members.filter((member) => member.isActive).length} active · ${data.members.filter((member) => !member.isActive).length} suspended`}>
       <PageTools>
         <SearchBox value={q} onChange={setQ} placeholder="Search ID, name, phone, national ID..." />
         <div className="flex gap-2">
@@ -1466,6 +1628,7 @@ function AdminMembers({ calc, data, run, notify, showSecret }) {
 function AdminSavings({ calc, data, run, notify }) {
   const [form, setForm] = useState({ memberId: "", month: thisMonth(), date: today(), time: localTime(), amount: "" });
   const [q, setQ] = useState("");
+  const [editing, setEditing] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const m = calc.memberById(form.memberId);
   const normal = Number(form.amount) || (m ? calc.monthlySaving(m) : 0);
@@ -1477,6 +1640,18 @@ function AdminSavings({ calc, data, run, notify }) {
     if (!m) return notify("Select a valid member.", "error");
     const r = await run(() => api("/savings", { method: "POST", body: { memberId: m.id, month: form.month, paymentDate: form.date, paymentTime: form.time, amount: normal } }));
     if (r) notify(`Savings recorded for ${m.fullName}: ${money(r.saving.totalReceived)}${r.saving.penalty > 0 ? ` (includes ${money(r.saving.penalty)} late penalty)` : ""}`);
+  };
+  const saveEdit = async (body) => {
+    const result = await run(() => api(`/savings/${editing.id}`, { method: "PUT", body }));
+    if (result) {
+      setEditing(null);
+      notify("Savings record updated.");
+    }
+  };
+  const remove = async (saving) => {
+    if (!window.confirm(`Delete the ${saving.month} savings record for ${calc.memberById(saving.memberId)?.fullName || "this member"}?`)) return;
+    const result = await run(() => api(`/savings/${saving.id}`, { method: "DELETE" }));
+    if (result) notify("Savings record deleted.");
   };
 
   const x = q.toLowerCase();
@@ -1520,17 +1695,24 @@ function AdminSavings({ calc, data, run, notify }) {
             { label: "Total", right: true, render: (s) => <strong>{money(s.totalReceived)}</strong> },
             { label: "Status", render: (s) => <Badge tone={s.penalty > 0 ? "orange" : "green"}>{s.penalty > 0 ? "Late" : "On time"}</Badge> },
             { label: "Receipt", render: (s) => <Btn size="sm" variant="light" onClick={() => printReceipt(calc, s)}><Printer className="h-3.5 w-3.5" /> Print</Btn> },
+            { label: "Edit / delete", render: (s) => <div className="flex gap-1">
+              <Btn size="sm" variant="light" onClick={() => setEditing(s)}><Pencil className="h-3.5 w-3.5" /></Btn>
+              <Btn size="sm" variant="danger" onClick={() => remove(s)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+            </div> },
           ]}
           rows={list}
           empty="No savings recorded yet."
         />
       </Card>
+      {editing && <FinancialRecordEditor kind="saving" record={editing} members={data.members} loans={data.loans}
+        onSave={saveEdit} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
 function AdminIngoboka({ calc, data, run, notify }) {
   const [form, setForm] = useState({ memberId: "", month: thisMonth(), date: today(), amount: INGOBOKA_VALUE });
+  const [editing, setEditing] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const submit = async (e) => {
@@ -1540,6 +1722,18 @@ function AdminIngoboka({ calc, data, run, notify }) {
     if (Number(form.amount) < INGOBOKA_VALUE) return notify("Ingoboka amount cannot be less than 2,000 RWF.", "error");
     const r = await run(() => api("/ingoboka", { method: "POST", body: { memberId: m.id, month: form.month, paymentDate: form.date, amount: Number(form.amount) } }));
     if (r) notify(`Ingoboka of ${money(form.amount)} recorded for ${m.fullName}.`);
+  };
+  const saveEdit = async (body) => {
+    const result = await run(() => api(`/ingoboka/${editing.id}`, { method: "PUT", body }));
+    if (result) {
+      setEditing(null);
+      notify("Ingoboka record updated.");
+    }
+  };
+  const remove = async (item) => {
+    if (!window.confirm(`Delete the Ingoboka record for ${calc.memberById(item.memberId)?.fullName || "this member"}?`)) return;
+    const result = await run(() => api(`/ingoboka/${item.id}`, { method: "DELETE" }));
+    if (result) notify("Ingoboka record deleted.");
   };
 
   return (
@@ -1562,6 +1756,10 @@ function AdminIngoboka({ calc, data, run, notify }) {
             { label: "Member", render: (i) => calc.memberById(i.memberId)?.fullName || "Unknown" },
             { label: "Month", key: "month" },
             { label: "Amount", right: true, render: (i) => <strong>{money(i.amount)}</strong> },
+            { label: "Edit / delete", render: (i) => <div className="flex gap-1">
+              <Btn size="sm" variant="light" onClick={() => setEditing(i)}><Pencil className="h-3.5 w-3.5" /></Btn>
+              <Btn size="sm" variant="danger" onClick={() => remove(i)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+            </div> },
           ]}
           rows={data.ingoboka}
           empty="No Ingoboka recorded yet."
@@ -1572,12 +1770,15 @@ function AdminIngoboka({ calc, data, run, notify }) {
           )}
         />
       </Card>
+      {editing && <FinancialRecordEditor kind="ingoboka" record={editing} members={data.members} loans={data.loans}
+        onSave={saveEdit} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function AdminLoans({ calc, data, run, notify }) {
+function AdminLoans({ calc, data, run, notify, setData }) {
   const [form, setForm] = useState({ memberId: "", amount: "", months: 6, purpose: "" });
+  const [editing, setEditing] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const m = calc.memberById(form.memberId);
   const limit = m ? calc.twelveMonthSaving(m) : 0;
@@ -1598,7 +1799,25 @@ function AdminLoans({ calc, data, run, notify }) {
   };
   const decide = async (loan, action) => {
     const r = await run(() => api(`/loans/${loan.id}/${action}`, { method: "POST" }));
-    if (r) notify(action === "approve" ? "Loan approved." : "Loan rejected.", action === "approve" ? "success" : "error");
+    if (r?.loan) {
+      setData((current) => ({
+        ...current,
+        loans: current.loans.map((item) => Number(item.id) === Number(r.loan.id) ? r.loan : item),
+      }));
+      notify(action === "approve" ? "Loan approved and status updated." : "Loan rejected.", action === "approve" ? "success" : "error");
+    }
+  };
+  const saveEdit = async (body) => {
+    const result = await run(() => api(`/loans/${editing.id}`, { method: "PUT", body }));
+    if (result) {
+      setEditing(null);
+      notify("Loan record updated.");
+    }
+  };
+  const remove = async (loan) => {
+    if (!window.confirm(`Delete loan #${loan.id} and its repayment records?`)) return;
+    const result = await run(() => api(`/loans/${loan.id}`, { method: "DELETE" }));
+    if (result) notify("Loan and linked repayments deleted.");
   };
 
   return (
@@ -1639,24 +1858,31 @@ function AdminLoans({ calc, data, run, notify }) {
             { label: "Status", render: (l) => <Badge tone={loanTone(l.status)}>{l.status}</Badge> },
             {
               label: "Actions",
-              render: (l) => l.status === "PENDING" ? (
-                <div className="flex gap-1.5">
+              render: (l) => (
+                <div className="flex flex-wrap gap-1.5">
+                  {l.status === "PENDING" && <>
                   <Btn size="sm" variant="success" onClick={() => decide(l, "approve")}>Approve</Btn>
                   <Btn size="sm" variant="danger" onClick={() => decide(l, "reject")}>Reject</Btn>
+                  </>}
+                <Btn size="sm" variant="light" onClick={() => setEditing(l)}><Pencil className="h-3.5 w-3.5" /></Btn>
+                <Btn size="sm" variant="danger" onClick={() => remove(l)}><Trash2 className="h-3.5 w-3.5" /></Btn>
                 </div>
-              ) : "-",
+              ),
             },
           ]}
           rows={data.loans}
           empty="No loans yet."
         />
       </Card>
+      {editing && <FinancialRecordEditor kind="loan" record={editing} members={data.members} loans={data.loans}
+        onSave={saveEdit} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
 function AdminRepayments({ calc, data, run, notify }) {
   const [form, setForm] = useState({ loanId: "", principal: "", interest: "", date: today() });
+  const [editing, setEditing] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const active = data.loans.filter((l) => l.status === "APPROVED" && (calc.principalBalance(l) > 0 || calc.interestDue(l) > 0));
   const loan = data.loans.find((l) => Number(l.id) === Number(form.loanId));
@@ -1675,6 +1901,18 @@ function AdminRepayments({ calc, data, run, notify }) {
   };
 
   const reps = [...data.repayments].sort((a, b) => dbaDate(b.date) - dbaDate(a.date));
+  const saveEdit = async (body) => {
+    const result = await run(() => api(`/repayments/${editing.id}`, { method: "PUT", body }));
+    if (result) {
+      setEditing(null);
+      notify("Repayment record updated.");
+    }
+  };
+  const remove = async (repayment) => {
+    if (!window.confirm("Delete this repayment record? Loan balances and interest totals will be recalculated.")) return;
+    const result = await run(() => api(`/repayments/${repayment.id}`, { method: "DELETE" }));
+    if (result) notify("Repayment record deleted.");
+  };
 
   return (
     <div className="space-y-6">
@@ -1716,17 +1954,24 @@ function AdminRepayments({ calc, data, run, notify }) {
             { label: "Capital", right: true, render: (r) => money(r.principalPaid) },
             { label: "Interest", right: true, render: (r) => money(r.interestPaid) },
             { label: "Total", right: true, render: (r) => <strong>{money(r.principalPaid + r.interestPaid)}</strong> },
+            { label: "Edit / delete", render: (r) => <div className="flex gap-1">
+              <Btn size="sm" variant="light" onClick={() => setEditing(r)}><Pencil className="h-3.5 w-3.5" /></Btn>
+              <Btn size="sm" variant="danger" onClick={() => remove(r)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+            </div> },
           ]}
           rows={reps}
           empty="No repayments yet."
         />
       </Card>
+      {editing && <FinancialRecordEditor kind="repayment" record={editing} members={data.members} loans={data.loans}
+        onSave={saveEdit} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
 function AdminExpenses({ calc, data, run, notify }) {
   const [form, setForm] = useState({ category: EXPENSE_CATEGORIES[0], amount: "", date: today(), description: "" });
+  const [editing, setEditing] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const submit = async (e) => {
@@ -1743,6 +1988,13 @@ function AdminExpenses({ calc, data, run, notify }) {
     if (!window.confirm("Delete this expense?")) return;
     const r = await run(() => api(`/expenses/${id}`, { method: "DELETE" }));
     if (r) notify("Expense deleted.");
+  };
+  const saveEdit = async (body) => {
+    const result = await run(() => api(`/expenses/${editing.id}`, { method: "PUT", body }));
+    if (result) {
+      setEditing(null);
+      notify("Expense updated.");
+    }
   };
 
   return (
@@ -1769,7 +2021,10 @@ function AdminExpenses({ calc, data, run, notify }) {
               { label: "Description", render: (e) => e.description || "-" },
               { label: "Recorded by", render: (e) => e.recordedBy || "-" },
               { label: "Amount", right: true, render: (e) => <strong>{money(e.amount)}</strong> },
-              { label: "", render: (e) => <Btn size="sm" variant="danger" onClick={() => remove(e.id)}><Trash2 className="h-3.5 w-3.5" /></Btn> },
+              { label: "Edit / delete", render: (e) => <div className="flex gap-1">
+                <Btn size="sm" variant="light" onClick={() => setEditing(e)}><Pencil className="h-3.5 w-3.5" /></Btn>
+                <Btn size="sm" variant="danger" onClick={() => remove(e.id)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+              </div> },
             ]}
             rows={data.expenses}
             empty="No expenses recorded."
@@ -1790,13 +2045,32 @@ function AdminExpenses({ calc, data, run, notify }) {
           />
         </Card>
       </div>
+      {editing && <FinancialRecordEditor kind="expense" record={editing} members={data.members} loans={data.loans}
+        onSave={saveEdit} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
 function AdminPenalties({ data, run, notify, selectedYear }) {
   const [form, setForm] = useState({ memberId: "", type: "Late arrival", amount: "", date: today(), note: "" });
+  const [editing, setEditing] = useState(null);
   const set = (key) => (e) => setForm((current) => ({ ...current, [key]: e.target.value }));
+  useEffect(() => {
+    let legacyRecords;
+    try {
+      legacyRecords = JSON.parse(localStorage.getItem("dba_penalty_records") || "[]");
+    } catch {
+      notify("Old browser penalty records could not be read; they remain in this browser.", "error");
+      return;
+    }
+    if (!Array.isArray(legacyRecords) || legacyRecords.length === 0) return;
+    run(() => api("/admin/penalties/import-legacy", { method: "POST", body: { records: legacyRecords } }))
+      .then((result) => {
+        if (!result) return;
+        localStorage.removeItem("dba_penalty_records");
+        notify(`${result.imported} older browser penalty record(s) transferred to the shared ledger.`);
+      });
+  }, [run, notify]);
   const charge = async (e) => {
     e.preventDefault();
     const member = data.members.find((item) => Number(item.id) === Number(form.memberId));
@@ -1812,7 +2086,15 @@ function AdminPenalties({ data, run, notify, selectedYear }) {
   };
   const remove = async (id) => {
     if (!window.confirm("Remove this manually recorded penalty?")) return;
-    await run(() => api(`/admin/penalties/${id}`, { method: "DELETE" }));
+    const result = await run(() => api(`/admin/penalties/${id}`, { method: "DELETE" }));
+    if (result) notify("Penalty deleted.");
+  };
+  const saveEdit = async (body) => {
+    const result = await run(() => api(`/admin/penalties/${editing.id}`, { method: "PUT", body }));
+    if (result) {
+      setEditing(null);
+      notify("Penalty updated.");
+    }
   };
   const inYear = (date) => String(date || "").startsWith(String(selectedYear));
   const savingsPenalties = data.savings
@@ -1864,10 +2146,15 @@ function AdminPenalties({ data, run, notify, selectedYear }) {
           { label: "Reason", render: (record) => record.note || "—" },
           { label: "Amount", right: true, render: (record) => <strong>{money(record.amount)}</strong> },
           { label: "Action", render: (record) => record.removable
-            ? <Btn size="sm" variant="light" onClick={() => remove(record.chargeId)}>Remove</Btn>
+            ? <div className="flex gap-1">
+              <Btn size="sm" variant="light" onClick={() => setEditing(data.penaltyCharges.find((charge) => Number(charge.id) === Number(record.chargeId)))}><Pencil className="h-3.5 w-3.5" /></Btn>
+              <Btn size="sm" variant="danger" onClick={() => remove(record.chargeId)}><Trash2 className="h-3.5 w-3.5" /></Btn>
+            </div>
             : <span className="text-xs text-slate-500">Saved transaction</span> },
         ]} rows={records} empty={`No penalties or interest recorded for ${selectedYear}.`} />
       </Card>
+      {editing && <FinancialRecordEditor kind="penalty" record={editing} members={data.members} loans={data.loans}
+        onSave={saveEdit} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -1890,7 +2177,8 @@ function AdminFinancialYear({ selectedYear }) {
     return () => { active = false; };
   }, [selectedYear]);
 
-  const totals = summary?.totals;
+  const selectedSummary = summary?.year === selectedYear ? summary : null;
+  const totals = selectedSummary?.totals;
   return (
     <div className="space-y-5">
       <p className="text-sm text-slate-600">
@@ -1912,7 +2200,7 @@ function AdminFinancialYear({ selectedYear }) {
           { label: "Total savings cumulative", right: true, render: (row) => money(row.cumulativeSavings) },
           { label: "Penalties cumulative", right: true, render: (row) => money(row.cumulativePenalties) },
           { label: "Interest cumulative", right: true, render: (row) => money(row.cumulativeInterest) },
-        ]} rows={summary?.members || []} empty={loading ? "Loading records..." : "No members or financial records found."} />
+        ]} rows={selectedSummary?.members || []} empty={loading ? "Loading records..." : "No members or financial records found."} />
       </Card>
     </div>
   );
@@ -1925,7 +2213,8 @@ function buildReport(type, year, data, calc) {
       const key = `${year}-${String(i + 1).padStart(2, "0")}`;
       const sav = sum(data.savings.filter((s) => s.month === key), (s) => s.normalSaving);
       const ing = sum(data.ingoboka.filter((x) => x.month === key), (x) => x.amount);
-      const pen = sum(data.savings.filter((s) => s.month === key), (s) => s.penalty);
+      const pen = sum(data.savings.filter((s) => s.month === key), (s) => s.penalty) +
+        sum((data.penaltyCharges || []).filter((charge) => String(charge.date).startsWith(key)), (charge) => charge.amount);
       const exp = sum(data.expenses.filter((e) => String(e.date).startsWith(key)), (e) => e.amount);
       return [key, sav, ing, pen, exp, sav + ing + pen - exp];
     });
@@ -1936,7 +2225,8 @@ function buildReport(type, year, data, calc) {
     const rows = [
       ["Total savings", sum(data.savings.filter((s) => inY(s.month)), (s) => s.normalSaving)],
       ["Total Ingoboka", sum(data.ingoboka.filter((i) => inY(i.month)), (i) => i.amount)],
-      ["Total penalties", sum(data.savings.filter((s) => inY(s.month)), (s) => s.penalty)],
+      ["Total penalties", sum(data.savings.filter((s) => inY(s.month)), (s) => s.penalty) +
+        sum((data.penaltyCharges || []).filter((charge) => inY(charge.date)), (charge) => charge.amount)],
       ["Loans approved", sum(data.loans.filter((l) => inY(l.approvedDate)), (l) => l.principal)],
       ["Capital repaid", sum(data.repayments.filter((r) => inY(r.date)), (r) => r.principalPaid)],
       ["Interest collected", sum(data.repayments.filter((r) => inY(r.date)), (r) => r.interestPaid)],
@@ -1953,7 +2243,12 @@ function buildReport(type, year, data, calc) {
     return { title: "Loan report", head: ["Member", "Status", "Applied", "Principal", "Capital repaid", "Balance", "Interest due"], rows, moneyCols: [3, 4, 5, 6] };
   }
   if (type === "penalties") {
-    const rows = data.savings.filter((s) => s.penalty > 0 && inY(s.month)).map((s) => [calc.memberById(s.memberId)?.fullName || "Unknown", s.month, s.paymentDate, s.penalty]);
+    const rows = [
+      ...data.savings.filter((s) => s.penalty > 0 && inY(s.month))
+        .map((s) => [calc.memberById(s.memberId)?.fullName || "Unknown", s.month, s.paymentDate, s.penalty]),
+      ...(data.penaltyCharges || []).filter((charge) => inY(charge.date))
+        .map((charge) => [calc.memberById(charge.memberId)?.fullName || "Unknown", String(charge.date).slice(0, 7), charge.date, charge.amount]),
+    ];
     return { title: `Penalty report ${year}`, head: ["Member", "Month", "Paid on", "Penalty"], rows, foot: ["Total", "", "", sum(rows, (r) => r[3])], moneyCols: [3] };
   }
   if (type === "ingoboka") {
@@ -2154,11 +2449,34 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
     && yearSummary?.year !== Number(viewYear)
     && yearError?.year !== Number(viewYear);
   const timeline = calc.timeline(member.id);
-  const yearTimeline = timeline.filter((record) => record.month.startsWith(viewYear));
+  const yearTimeline = timeline
+    .filter((record) => record.month.startsWith(viewYear))
+    .map((record) => ({
+      ...record,
+      cumulative: sum(
+        timeline.filter((item) => item.month >= `${MIN_FINANCIAL_YEAR}-01` && item.month <= record.month),
+        (item) => item.sav + item.ing
+      ),
+    }));
   const yearSavings = data.savings.filter(
     (saving) => Number(saving.memberId) === Number(member.id) && saving.month.startsWith(viewYear)
   );
-  const memberYearSummary = yearSummary?.members?.[0];
+  const memberPenaltyRecords = [
+    ...yearSavings.filter((saving) => saving.penalty > 0).map((saving) => ({
+      id: `saving-penalty-${saving.id}`, date: saving.paymentDate, type: "Late savings penalty",
+      amount: saving.penalty, note: `Contribution month ${saving.month}`,
+    })),
+    ...(data.penaltyCharges || [])
+      .filter((charge) => Number(charge.memberId) === Number(member.id) && String(charge.date).startsWith(viewYear))
+      .map((charge) => ({ ...charge, id: `manual-penalty-${charge.id}` })),
+  ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const memberInterestRecords = data.repayments
+    .filter((repayment) => repayment.interestPaid > 0 && String(repayment.date).startsWith(viewYear))
+    .filter((repayment) => {
+      const loan = data.loans.find((item) => Number(item.id) === Number(repayment.loanId));
+      return Number(loan?.memberId) === Number(member.id);
+    });
+  const memberYearSummary = yearSummary?.year === Number(viewYear) ? yearSummary.members?.[0] : null;
   const month = thisMonth();
   const thisMonthSavings = sum(
     data.savings.filter((saving) => Number(saving.memberId) === Number(member.id) && saving.month === month),
@@ -2200,9 +2518,11 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
     ["Umugabane", member.umugabane || 1, "blue"],
     ["Ubwizigame", member.ubwizigame || 0, "blue"],
     ["Total shares", calc.totalShares(member), "blue"],
+    ["Umugabane cumulative since Jan 2025", money(calc.cumulativeUmugabane(member.id)), "green"],
     ["Current savings total", money(calc.savingsTotal(member.id)), "green"],
     ["Ingoboka", money(calc.ingobokaTotal(member.id)), "green"],
     ["Penalties", money(calc.penaltiesTotal(member.id)), "orange"],
+    ["Interest paid", money(calc.memberInterestPaid(member.id)), "blue"],
     ["Outstanding loan", money(calc.memberLoansTotal(member.id)), "orange"],
     ["12-month loan limit", money(calc.twelveMonthSaving(member)), "blue"],
   ];
@@ -2243,7 +2563,10 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
           <Stat label={`${viewYear} Umugabane`} value={money(memberYearSummary?.yearUmugabane)} tone="blue" />
           <Stat label={`Umugabane saved since 2025`} value={money(memberYearSummary?.cumulativeUmugabane)} tone="green" />
           <Stat label={`Total savings since 2025`} value={money(memberYearSummary?.cumulativeSavings)} tone="green" />
-          <Stat label="Cumulative penalties / interest" value={money((memberYearSummary?.cumulativePenalties || 0) + (memberYearSummary?.cumulativeInterest || 0))} tone="orange" />
+          <Stat label={`${viewYear} penalties`} value={money(memberYearSummary?.yearPenalties)} tone="orange" />
+          <Stat label="Cumulative penalties" value={money(memberYearSummary?.cumulativePenalties)} tone="orange" />
+          <Stat label={`${viewYear} loan interest`} value={money(memberYearSummary?.yearInterest)} tone="blue" />
+          <Stat label="Cumulative loan interest" value={money(memberYearSummary?.cumulativeInterest)} tone="blue" />
         </div>
       </Card>
 
@@ -2302,6 +2625,30 @@ function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) 
           empty={`No monthly contribution records for ${viewYear}.`}
         />
       </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title={`${viewYear} penalties`}>
+          <DataTable columns={[
+            { label: "Date", key: "date" },
+            { label: "Type", key: "type" },
+            { label: "Reason", render: (record) => record.note || "—" },
+            { label: "Amount", right: true, render: (record) => <strong>{money(record.amount)}</strong> },
+          ]} rows={memberPenaltyRecords} empty={`No penalties recorded for ${viewYear}.`} />
+          <p className="mt-3 text-right text-sm font-bold text-slate-800">
+            All-time penalties: {money(calc.penaltiesTotal(member.id))}
+          </p>
+        </Card>
+        <Card title={`${viewYear} loan interest paid`}>
+          <DataTable columns={[
+            { label: "Date", key: "date" },
+            { label: "Loan", render: (record) => `#${record.loanId}` },
+            { label: "Amount", right: true, render: (record) => <strong>{money(record.interestPaid)}</strong> },
+          ]} rows={memberInterestRecords} empty={`No loan interest payments recorded for ${viewYear}.`} />
+          <p className="mt-3 text-right text-sm font-bold text-slate-800">
+            All-time interest paid: {money(calc.memberInterestPaid(member.id))}
+          </p>
+        </Card>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Change password / Hindura ijambo ry'ibanga">
@@ -2575,7 +2922,7 @@ const MEMBER_NAV = [
   { id: "memberRegistration", label: "Kwiyandikisha / Profile", icon: UserPlus, View: MemberProfile },
 ];
 
-function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, notify, showSecret, lang, financialYear, onFinancialYearChange }) {
+function Workspace({ user, member, data, setData, calc, page, setPage, setMenuOpen, run, notify, showSecret, lang, financialYear, onFinancialYearChange }) {
   const isAdmin = user.role === "Administrator";
   const nav = isAdmin ? ADMIN_NAV : MEMBER_NAV;
   const active = nav.find((n) => n.id === page) || nav[0];
@@ -2702,7 +3049,7 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
             <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Your member record could not be found. Please sign in again.</p>
           ) : (
             <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} setPage={setPage}
-              selectedYear={financialYear} financialYear={financialYear} />
+              selectedYear={financialYear} financialYear={financialYear} setData={setData} />
           )}
         </section>
       </div>
@@ -2790,6 +3137,31 @@ export default function Home() {
       .finally(() => setBooting(false));
   }, [refresh, notify]);
 
+  useEffect(() => {
+    if (user?.role !== "Member") return undefined;
+    let syncing = false;
+    const syncWhenVisible = () => {
+      if (document.visibilityState !== "visible" || syncing) return;
+      syncing = true;
+      refresh()
+        .catch((error) => {
+          if (error.status === 401) {
+            logout(true);
+            notify("Your session expired. Please sign in again.", "error");
+          } else {
+            notify(error.message, "error");
+          }
+        })
+        .finally(() => { syncing = false; });
+    };
+    window.addEventListener("focus", syncWhenVisible);
+    document.addEventListener("visibilitychange", syncWhenVisible);
+    return () => {
+      window.removeEventListener("focus", syncWhenVisible);
+      document.removeEventListener("visibilitychange", syncWhenVisible);
+    };
+  }, [user, refresh, logout, notify]);
+
   const run = useCallback(async (fn) => {
     try {
       const res = await fn();
@@ -2859,7 +3231,7 @@ export default function Home() {
       {!user ? (
         <Landing t={t} openAuth={setAuthModal} />
       ) : (
-        <Workspace user={user} member={member} data={data} calc={calc} page={page} setPage={setPage}
+        <Workspace user={user} member={member} data={data} setData={setData} calc={calc} page={page} setPage={setPage}
           menuOpen={menuOpen} setMenuOpen={setMenuOpen} run={run} notify={notify} showSecret={setSecret} lang={lang}
           financialYear={financialYear} onFinancialYearChange={updateFinancialYear} />
       )}

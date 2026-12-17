@@ -124,12 +124,22 @@ const auth =
     }
     if (roles.length && !roles.includes(req.user.role))
       return next(new HttpError(403, "You are not allowed to do this."));
+    if (req.user.role === "Member") {
+      pool.query("SELECT is_active FROM members WHERE id=$1", [req.user.sub])
+        .then(({ rows }) => {
+          if (!rows[0] || !rows[0].is_active)
+            return next(new HttpError(401, "This member account is suspended. Contact an administrator."));
+          next();
+        })
+        .catch(next);
+      return;
+    }
     next();
   };
 
 // ---------- row mappers ----------
 const MEMBER_COLS = `id, registration_number, full_name, phone, email, national_id,
-  umugabane, ubwizigame, adherence_month, registered, address, next_of_kin`;
+  umugabane, ubwizigame, adherence_month, registered, address, next_of_kin, is_active`;
 
 const mapMember = (r, photo = "") => ({
   id: r.id,
@@ -145,6 +155,7 @@ const mapMember = (r, photo = "") => ({
   passportPhoto: photo,
   address: r.address || {},
   nextOfKin: r.next_of_kin || {},
+  isActive: r.is_active !== false,
 });
 const mapSaving = (r) => ({
   id: r.id,
@@ -321,8 +332,10 @@ CREATE TABLE IF NOT EXISTS members (
   passport_photo TEXT,
   address JSONB DEFAULT '{}'::jsonb,
   next_of_kin JSONB DEFAULT '{}'::jsonb,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   CONSTRAINT members_phone_key UNIQUE (phone)
 );
+ALTER TABLE members ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS savings (
   id SERIAL PRIMARY KEY,
@@ -386,8 +399,12 @@ CREATE TABLE IF NOT EXISTS penalty_charges (
   amount BIGINT NOT NULL,
   charge_date DATE NOT NULL,
   note TEXT DEFAULT '',
-  recorded_by TEXT DEFAULT ''
+  recorded_by TEXT DEFAULT '',
+  legacy_id TEXT
 );
+ALTER TABLE penalty_charges ADD COLUMN IF NOT EXISTS legacy_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS penalty_charges_legacy_id_key
+  ON penalty_charges (legacy_id) WHERE legacy_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS support_threads (
   id SERIAL PRIMARY KEY,
@@ -483,12 +500,13 @@ r.post("/auth/login", authLimiter, h(async (req, res) => {
   }
 
   const { rows } = await pool.query(
-    "SELECT id, full_name, password_hash FROM members WHERE LOWER(registration_number) = LOWER($1::text) OR phone = $1::text",
+    "SELECT id, full_name, password_hash, is_active FROM members WHERE LOWER(registration_number) = LOWER($1::text) OR phone = $1::text",
     [id]
   );
   const m = rows[0];
   if (!m || !(await bcrypt.compare(password, m.password_hash)))
     throw new HttpError(401, "Invalid Member ID / phone or password.");
+  if (!m.is_active) throw new HttpError(403, "This member account is suspended. Contact an administrator.");
   res.json({ token: sign({ role: "Member", sub: m.id }), role: "Member", name: m.full_name });
 }));
 
@@ -569,13 +587,15 @@ r.get("/auth/google/callback", h(async (req, res) => {
     name = admin.username;
   } else {
     const members = await pool.query(
-      "SELECT id, full_name FROM members WHERE LOWER(email) = LOWER($1)",
+      "SELECT id, full_name, is_active FROM members WHERE LOWER(email) = LOWER($1)",
       [profile.email]
     );
     if (members.rows.length !== 1)
       return redirectToFrontend(
         members.rows.length ? "This email belongs to more than one member account." : "No member account uses this Google email."
       );
+    if (!members.rows[0].is_active)
+      return redirectToFrontend("This member account is suspended. Contact an administrator.");
     session = { role: "Member", sub: members.rows[0].id };
     name = members.rows[0].full_name;
   }
@@ -652,7 +672,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
   }
 
   const mid = req.user.sub;
-  const me = await pool.query(`SELECT ${MEMBER_COLS}, passport_photo FROM members WHERE id = $1`, [mid]);
+  const me = await pool.query(`SELECT ${MEMBER_COLS}, passport_photo FROM members WHERE id = $1 AND is_active = TRUE`, [mid]);
   if (!me.rows[0]) throw new HttpError(401, "Account no longer exists.");
   const [savings, ing, loans, reps, penalties, supportThreads] = await Promise.all([
     pool.query("SELECT * FROM savings WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
@@ -704,7 +724,7 @@ r.get("/financial-year-summary", auth("Administrator", "Member"), h(async (req, 
     `WITH period_savings AS (
        SELECT member_id,
          COALESCE(SUM(umugabane * $1::bigint) FILTER (WHERE month >= $2 AND month < $3), 0) AS year_umugabane,
-         COALESCE(SUM(umugabane * $1::bigint), 0) AS cumulative_umugabane,
+         COALESCE(SUM(umugabane * $1::bigint) FILTER (WHERE payment_date <= CURRENT_DATE), 0) AS cumulative_umugabane,
          COALESCE(SUM(ubwizigame * $1::bigint) FILTER (WHERE month >= $2 AND month < $3), 0) AS year_ubwizigame,
          COALESCE(SUM(ubwizigame * $1::bigint), 0) AS cumulative_ubwizigame,
          COALESCE(SUM(normal_saving) FILTER (WHERE month >= $2 AND month < $3), 0) AS year_savings,
@@ -783,15 +803,16 @@ r.post("/members", auth("Administrator"), h(async (req, res) => {
   const fullName = text(req.body.fullName, 120);
   const phone = text(req.body.phone, 30);
   if (!fullName || !phone) throw new HttpError(400, "Full name and phone number are required.");
+  const umugabane = int(req.body.umugabane ?? 1, "Umugabane", { min: 1, max: 10 });
   const ubwizigame = int(req.body.ubwizigame ?? 0, "Ubwizigame", { min: 0, max: 10 });
   const given = String(req.body.password || "");
   if (given && given.length < 4) throw new HttpError(400, "Password must be at least 4 characters.");
   const password = given || randomPassword();
 
   const { rows } = await pool.query(
-    `INSERT INTO members (full_name, phone, email, national_id, ubwizigame, password_hash, adherence_month, registered)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${MEMBER_COLS}`,
-    [fullName, phone, text(req.body.email, 120), text(req.body.nationalId, 30), ubwizigame,
+    `INSERT INTO members (full_name, phone, email, national_id, umugabane, ubwizigame, password_hash, adherence_month, registered)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${MEMBER_COLS}`,
+    [fullName, phone, text(req.body.email, 120), text(req.body.nationalId, 30), umugabane, ubwizigame,
      await bcrypt.hash(password, 10), todayStr().slice(0, 7), todayStr()]
   );
   res.status(201).json({ member: mapMember(rows[0]), generatedPassword: given ? null : password });
@@ -799,17 +820,52 @@ r.post("/members", auth("Administrator"), h(async (req, res) => {
 
 r.put("/members/:id", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Member", { min: 1 });
+  const umugabane = int(req.body.umugabane ?? 1, "Umugabane", { min: 1, max: 10 });
   const ubwizigame = int(req.body.ubwizigame ?? 0, "Ubwizigame", { min: 0, max: 10 });
+  const adherenceMonth = req.body.adherenceMonth ? req.body.adherenceMonth : null;
+  if (adherenceMonth && !isMonth(adherenceMonth)) throw new HttpError(400, "Starting month is invalid.");
+  if (req.body.registered && !isDate(req.body.registered)) throw new HttpError(400, "Registration date is invalid.");
+  const address = req.body.address || {};
+  const nextOfKin = req.body.nextOfKin || {};
+  const cleanAddress = {
+    district: text(address.district, 80), sector: text(address.sector, 80),
+    cell: text(address.cell, 80), village: text(address.village, 80),
+  };
+  const cleanNextOfKin = {
+    fullName: text(nextOfKin.fullName, 120), relationship: text(nextOfKin.relationship, 60),
+    phone: text(nextOfKin.phone, 30), email: text(nextOfKin.email, 120),
+    district: text(nextOfKin.district, 80), sector: text(nextOfKin.sector, 80),
+    cell: text(nextOfKin.cell, 80), village: text(nextOfKin.village, 80),
+  };
   const { rows } = await pool.query(
     `UPDATE members SET
         full_name = COALESCE(NULLIF($1,''), full_name),
         phone     = COALESCE(NULLIF($2,''), phone),
         email     = $3,
         national_id = COALESCE(NULLIF($4,''), national_id),
-        ubwizigame = $5
-      WHERE id = $6 RETURNING ${MEMBER_COLS}`,
+        umugabane = $5,
+        ubwizigame = $6,
+        adherence_month = COALESCE($7, adherence_month),
+        registered = COALESCE($8, registered),
+        registration_number = COALESCE(NULLIF($9,''), registration_number),
+        address = $10::jsonb,
+        next_of_kin = $11::jsonb
+      WHERE id = $12 RETURNING ${MEMBER_COLS}`,
     [text(req.body.fullName, 120), text(req.body.phone, 30), text(req.body.email, 120),
-     text(req.body.nationalId, 30), ubwizigame, id]
+     text(req.body.nationalId, 30), umugabane, ubwizigame, adherenceMonth,
+     req.body.registered || null, text(req.body.registrationNumber, 30),
+     JSON.stringify(cleanAddress), JSON.stringify(cleanNextOfKin), id]
+  );
+  if (!rows[0]) throw new HttpError(404, "Member not found.");
+  res.json({ member: mapMember(rows[0]) });
+}));
+
+r.put("/members/:id/status", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Member", { min: 1 });
+  if (typeof req.body.isActive !== "boolean") throw new HttpError(400, "Choose an active or suspended status.");
+  const { rows } = await pool.query(
+    `UPDATE members SET is_active=$1 WHERE id=$2 RETURNING ${MEMBER_COLS}`,
+    [req.body.isActive, id]
   );
   if (!rows[0]) throw new HttpError(404, "Member not found.");
   res.json({ member: mapMember(rows[0]) });
@@ -817,9 +873,12 @@ r.put("/members/:id", auth("Administrator"), h(async (req, res) => {
 
 r.delete("/members/:id", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Member", { min: 1 });
-  const del = await pool.query("DELETE FROM members WHERE id = $1", [id]);
-  if (!del.rowCount) throw new HttpError(404, "Member not found.");
-  res.json({ ok: true });
+  const { rows } = await pool.query(
+    `UPDATE members SET is_active=FALSE WHERE id=$1 RETURNING ${MEMBER_COLS}`,
+    [id]
+  );
+  if (!rows[0]) throw new HttpError(404, "Member not found.");
+  res.json({ member: mapMember(rows[0]), retained: true });
 }));
 
 r.post("/members/:id/reset-password", auth("Administrator"), h(async (req, res) => {
@@ -864,6 +923,39 @@ r.post("/savings", auth("Administrator"), h(async (req, res) => {
   res.status(201).json({ saving: mapSaving(rows[0]) });
 }));
 
+r.put("/savings/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Saving", { min: 1 });
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  if (!isMonth(req.body.month)) throw new HttpError(400, "Payment month is invalid.");
+  if (!isDate(req.body.paymentDate)) throw new HttpError(400, "Payment date is invalid.");
+  const paymentTime = req.body.paymentTime || "00:00";
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(paymentTime)) throw new HttpError(400, "Payment time is invalid.");
+  const normal = int(req.body.amount, "Savings amount", { min: 0 });
+  const member = (await pool.query("SELECT umugabane, ubwizigame FROM members WHERE id = $1", [memberId])).rows[0];
+  if (!member) throw new HttpError(404, "Member not found.");
+  const penalty = int(
+    req.body.penalty ?? (Number(req.body.paymentDate.slice(8, 10)) > PENALTY_AFTER_DAY
+      ? Math.round(normal * PENALTY_RATE) : 0),
+    "Penalty",
+    { min: 0 }
+  );
+  const { rows } = await pool.query(
+    `UPDATE savings SET member_id=$1, month=$2, payment_date=$3, payment_time=$4,
+       umugabane=$5, ubwizigame=$6, normal_saving=$7, penalty=$8, total_received=$9
+     WHERE id=$10 RETURNING *`,
+    [memberId, req.body.month, req.body.paymentDate, paymentTime, member.umugabane,
+      member.ubwizigame, normal, penalty, normal + penalty, id]
+  );
+  if (!rows[0]) throw new HttpError(404, "Savings record not found.");
+  res.json({ saving: mapSaving(rows[0]) });
+}));
+
+r.delete("/savings/:id", auth("Administrator"), h(async (req, res) => {
+  const result = await pool.query("DELETE FROM savings WHERE id=$1", [int(req.params.id, "Saving", { min: 1 })]);
+  if (!result.rowCount) throw new HttpError(404, "Savings record not found.");
+  res.json({ ok: true });
+}));
+
 r.post("/admin/penalties", auth("Administrator"), h(async (req, res) => {
   const memberId = int(req.body.memberId, "Member", { min: 1 });
   const amount = int(req.body.amount, "Amount", { min: 1 });
@@ -876,6 +968,49 @@ r.post("/admin/penalties", auth("Administrator"), h(async (req, res) => {
     [memberId, type, amount, req.body.date, text(req.body.note, 500), req.user.username || ""]
   );
   res.status(201).json({ penalty: mapPenaltyCharge(rows[0]) });
+}));
+
+r.post("/admin/penalties/import-legacy", auth("Administrator"), h(async (req, res) => {
+  const records = req.body.records;
+  if (!Array.isArray(records) || records.length > 500)
+    throw new HttpError(400, "Legacy penalties must be an array of at most 500 records.");
+  const imported = await tx(async (c) => {
+    let count = 0;
+    for (const record of records) {
+      const legacyId = text(record?.id, 100);
+      const memberId = int(record?.memberId, "Member", { min: 1 });
+      const amount = int(record?.amount, "Amount", { min: 1 });
+      const type = text(record?.type, 80);
+      if (!legacyId || !type || !isDate(record?.date))
+        throw new HttpError(400, "A legacy penalty has invalid ID, type, or date.");
+      const result = await c.query(
+        `INSERT INTO penalty_charges (member_id, type, amount, charge_date, note, recorded_by, legacy_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (legacy_id) WHERE legacy_id IS NOT NULL DO NOTHING
+         RETURNING id`,
+        [memberId, type, amount, record.date, text(record?.note, 500), req.user.username || "", legacyId]
+      );
+      count += result.rowCount;
+    }
+    return count;
+  });
+  res.json({ imported });
+}));
+
+r.put("/admin/penalties/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Penalty", { min: 1 });
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  const amount = int(req.body.amount, "Amount", { min: 1 });
+  const type = text(req.body.type, 80);
+  if (!type) throw new HttpError(400, "Choose a penalty type.");
+  if (!isDate(req.body.date)) throw new HttpError(400, "Penalty date is invalid.");
+  const { rows } = await pool.query(
+    `UPDATE penalty_charges SET member_id=$1, type=$2, amount=$3, charge_date=$4, note=$5
+     WHERE id=$6 RETURNING *`,
+    [memberId, type, amount, req.body.date, text(req.body.note, 500), id]
+  );
+  if (!rows[0]) throw new HttpError(404, "Penalty not found.");
+  res.json({ penalty: mapPenaltyCharge(rows[0]) });
 }));
 
 r.delete("/admin/penalties/:id", auth("Administrator"), h(async (req, res) => {
@@ -898,6 +1033,26 @@ r.post("/ingoboka", auth("Administrator"), h(async (req, res) => {
   res.status(201).json({ ingoboka: mapIngoboka(rows[0]) });
 }));
 
+r.put("/ingoboka/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Ingoboka", { min: 1 });
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  const amount = int(req.body.amount, "Amount", { min: INGOBOKA_MIN });
+  if (!isMonth(req.body.month)) throw new HttpError(400, "Month is invalid.");
+  if (!isDate(req.body.paymentDate)) throw new HttpError(400, "Payment date is invalid.");
+  const { rows } = await pool.query(
+    `UPDATE ingoboka SET member_id=$1, month=$2, payment_date=$3, amount=$4 WHERE id=$5 RETURNING *`,
+    [memberId, req.body.month, req.body.paymentDate, amount, id]
+  );
+  if (!rows[0]) throw new HttpError(404, "Ingoboka record not found.");
+  res.json({ ingoboka: mapIngoboka(rows[0]) });
+}));
+
+r.delete("/ingoboka/:id", auth("Administrator"), h(async (req, res) => {
+  const result = await pool.query("DELETE FROM ingoboka WHERE id=$1", [int(req.params.id, "Ingoboka", { min: 1 })]);
+  if (!result.rowCount) throw new HttpError(404, "Ingoboka record not found.");
+  res.json({ ok: true });
+}));
+
 // =====================================================
 // LOANS & REPAYMENTS
 // =====================================================
@@ -909,6 +1064,51 @@ r.post("/loans", auth("Administrator"), h(async (req, res) => {
     createLoan(c, { memberId, principal, months, purpose: text(req.body.purpose, 300), bankName: "", bankAccount: "" })
   );
   res.status(201).json({ loan });
+}));
+
+r.put("/loans/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Loan", { min: 1 });
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  const principal = int(req.body.principal, "Loan amount", { min: 1 });
+  const months = int(req.body.months, "Loan period", { min: 1, max: 120 });
+  const rate = Number(req.body.rate);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new HttpError(400, "Interest rate is invalid.");
+  const status = text(req.body.status, 20).toUpperCase();
+  if (!["PENDING", "APPROVED", "REJECTED", "PAID"].includes(status))
+    throw new HttpError(400, "Loan status is invalid.");
+  const applicationDate = req.body.applicationDate;
+  const approvedDate = req.body.approvedDate || null;
+  if (applicationDate && !isDate(applicationDate)) throw new HttpError(400, "Application date is invalid.");
+  if (approvedDate && !isDate(approvedDate)) throw new HttpError(400, "Approval date is invalid.");
+  const updated = await tx(async (c) => {
+    const loan = (await c.query("SELECT id FROM loans WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (!loan) throw new HttpError(404, "Loan not found.");
+    const paid = Number((await c.query(
+      "SELECT COALESCE(SUM(principal_paid),0) AS paid FROM repayments WHERE loan_id=$1",
+      [id]
+    )).rows[0].paid);
+    if (paid > principal) throw new HttpError(400, "Loan principal cannot be less than capital already repaid.");
+    if (status === "PAID" && paid < principal)
+      throw new HttpError(400, "A loan can only be marked paid after its full principal has been repaid.");
+    if (status === "APPROVED" && paid >= principal)
+      throw new HttpError(400, "A fully repaid loan must use the paid status.");
+    const { rows } = await c.query(
+      `UPDATE loans SET member_id=$1, principal=$2, months=$3, rate=$4, purpose=$5,
+         bank_name=$6, bank_account=$7, application_date=$8, approved_date=$9, status=$10
+       WHERE id=$11 RETURNING *`,
+      [memberId, principal, months, rate, text(req.body.purpose, 300),
+        text(req.body.bankName, 80), text(req.body.bankAccount, 40),
+        applicationDate || null, approvedDate, status, id]
+    );
+    return mapLoan(rows[0]);
+  });
+  res.json({ loan: updated });
+}));
+
+r.delete("/loans/:id", auth("Administrator"), h(async (req, res) => {
+  const result = await pool.query("DELETE FROM loans WHERE id=$1", [int(req.params.id, "Loan", { min: 1 })]);
+  if (!result.rowCount) throw new HttpError(404, "Loan not found.");
+  res.json({ ok: true });
 }));
 
 r.post("/loans/:id/approve", auth("Administrator"), h(async (req, res) => {
@@ -969,6 +1169,73 @@ r.post("/repayments", auth("Administrator"), h(async (req, res) => {
   res.status(201).json({ repayment: out });
 }));
 
+r.put("/repayments/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Repayment", { min: 1 });
+  const loanId = int(req.body.loanId, "Loan", { min: 1 });
+  const principalPaid = int(req.body.principalPaid, "Capital amount", { min: 0 });
+  const interestPaid = int(req.body.interestPaid, "Interest amount", { min: 0 });
+  if (principalPaid <= 0 && interestPaid <= 0) throw new HttpError(400, "Enter a capital or interest amount.");
+  if (!isDate(req.body.date)) throw new HttpError(400, "Payment date is invalid.");
+  await tx(async (c) => {
+    const loan = (await c.query("SELECT id, principal, status FROM loans WHERE id=$1 FOR UPDATE", [loanId])).rows[0];
+    if (!loan) throw new HttpError(404, "Loan not found.");
+    if (!["APPROVED", "PAID"].includes(loan.status))
+      throw new HttpError(400, "A repayment can only be linked to an approved or paid loan.");
+    const previous = (await c.query("SELECT loan_id FROM repayments WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (!previous) throw new HttpError(404, "Repayment not found.");
+    const otherPaid = (await c.query(
+      "SELECT COALESCE(SUM(principal_paid),0) AS paid FROM repayments WHERE loan_id=$1 AND id<>$2",
+      [loanId, id]
+    )).rows[0].paid;
+    if (principalPaid + Number(otherPaid) > Number(loan.principal))
+      throw new HttpError(400, "Capital payments cannot exceed the loan principal.");
+    const { rows } = await c.query(
+      `UPDATE repayments SET loan_id=$1, principal_paid=$2, interest_paid=$3, payment_date=$4
+       WHERE id=$5 RETURNING *`,
+      [loanId, principalPaid, interestPaid, req.body.date, id]
+    );
+    if (Number(previous.loan_id) !== loanId) {
+      await c.query(
+        `UPDATE loans SET status = CASE
+           WHEN status='PAID' AND (SELECT COALESCE(SUM(principal_paid),0) FROM repayments WHERE loan_id=loans.id) < principal THEN 'APPROVED'
+           WHEN status='APPROVED' AND (SELECT COALESCE(SUM(principal_paid),0) FROM repayments WHERE loan_id=loans.id) >= principal THEN 'PAID'
+           ELSE status END
+         WHERE id=$1`,
+        [previous.loan_id]
+      );
+    }
+    await c.query(
+      `UPDATE loans SET status = CASE
+         WHEN status='PAID' AND (SELECT COALESCE(SUM(principal_paid),0) FROM repayments WHERE loan_id=loans.id) < principal THEN 'APPROVED'
+         WHEN status='APPROVED' AND (SELECT COALESCE(SUM(principal_paid),0) FROM repayments WHERE loan_id=loans.id) >= principal THEN 'PAID'
+         ELSE status END
+       WHERE id=$1`,
+      [loanId]
+    );
+    return mapRepayment(rows[0]);
+  });
+  const updated = (await pool.query("SELECT * FROM repayments WHERE id=$1", [id])).rows[0];
+  res.json({ repayment: mapRepayment(updated) });
+}));
+
+r.delete("/repayments/:id", auth("Administrator"), h(async (req, res) => {
+  await tx(async (c) => {
+    const repayment = (await c.query("DELETE FROM repayments WHERE id=$1 RETURNING loan_id", [
+      int(req.params.id, "Repayment", { min: 1 }),
+    ])).rows[0];
+    if (!repayment) throw new HttpError(404, "Repayment not found.");
+    await c.query(
+      `UPDATE loans SET status = CASE
+         WHEN status='PAID' AND (SELECT COALESCE(SUM(principal_paid),0) FROM repayments WHERE loan_id=loans.id) < principal THEN 'APPROVED'
+         WHEN status='APPROVED' AND (SELECT COALESCE(SUM(principal_paid),0) FROM repayments WHERE loan_id=loans.id) >= principal THEN 'PAID'
+         ELSE status END
+       WHERE id=$1`,
+      [repayment.loan_id]
+    );
+  });
+  res.json({ ok: true });
+}));
+
 // =====================================================
 // EXPENSES
 // =====================================================
@@ -985,9 +1252,25 @@ r.post("/expenses", auth("Administrator"), h(async (req, res) => {
   res.status(201).json({ expense: mapExpense(rows[0]) });
 }));
 
+r.put("/expenses/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Expense", { min: 1 });
+  const amount = int(req.body.amount, "Amount", { min: 1 });
+  const category = text(req.body.category, 60);
+  if (!category) throw new HttpError(400, "Choose an expense category.");
+  if (!isDate(req.body.date)) throw new HttpError(400, "Date is invalid.");
+  const { rows } = await pool.query(
+    `UPDATE expenses SET category=$1, amount=$2, expense_date=$3, description=$4
+     WHERE id=$5 RETURNING *`,
+    [category, amount, req.body.date, text(req.body.description, 500), id]
+  );
+  if (!rows[0]) throw new HttpError(404, "Expense not found.");
+  res.json({ expense: mapExpense(rows[0]) });
+}));
+
 r.delete("/expenses/:id", auth("Administrator"), h(async (req, res) => {
   const id = int(req.params.id, "Expense", { min: 1 });
-  await pool.query("DELETE FROM expenses WHERE id = $1", [id]);
+  const result = await pool.query("DELETE FROM expenses WHERE id = $1", [id]);
+  if (!result.rowCount) throw new HttpError(404, "Expense not found.");
   res.json({ ok: true });
 }));
 
@@ -1010,7 +1293,7 @@ r.post("/admin/password", auth("Administrator"), h(async (req, res) => {
 
 const BACKUP_TABLES = {
   members: ["id", "registration_number", "full_name", "phone", "email", "national_id", "umugabane",
-    "ubwizigame", "password_hash", "adherence_month", "registered", "passport_photo", "address", "next_of_kin"],
+    "ubwizigame", "password_hash", "adherence_month", "registered", "passport_photo", "address", "next_of_kin", "is_active"],
   savings: ["id", "member_id", "month", "payment_date", "payment_time", "umugabane", "ubwizigame",
     "normal_saving", "penalty", "total_received"],
   ingoboka: ["id", "member_id", "month", "payment_date", "amount"],
@@ -1018,7 +1301,7 @@ const BACKUP_TABLES = {
     "bank_account", "application_date", "approved_date", "status"],
   repayments: ["id", "loan_id", "principal_paid", "interest_paid", "payment_date"],
   expenses: ["id", "category", "amount", "expense_date", "description", "recorded_by"],
-  penalty_charges: ["id", "member_id", "type", "amount", "charge_date", "note", "recorded_by"],
+  penalty_charges: ["id", "member_id", "type", "amount", "charge_date", "note", "recorded_by", "legacy_id"],
   support_threads: ["id", "member_id", "subject", "status", "created_at", "updated_at"],
   support_messages: ["id", "thread_id", "sender_role", "message", "created_at"],
 };
@@ -1064,6 +1347,7 @@ r.post("/admin/restore", auth("Administrator"), h(async (req, res) => {
             sql,
             cols.map((col) => {
               const v = row[col] ?? null;
+              if (t === "members" && col === "is_active" && v === null) return true;
               return JSON_COLS.has(col) && v !== null && typeof v !== "string" ? JSON.stringify(v) : v;
             })
           );
