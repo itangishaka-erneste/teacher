@@ -1570,11 +1570,22 @@ async function prepareDatabase(attempt = 1) {
           [hash, adminUser]
         );
         if (upd.rowCount === 0) {
-          await c.query(
-            "INSERT INTO admin_users (username, password_hash, role) VALUES ($1,$2,'Administrator')",
-            [adminUser, hash]
+          const { rows: admins } = await c.query(
+            "SELECT id FROM admin_users ORDER BY id FOR UPDATE"
           );
-          console.log(`Administrator "${adminUser}" created from environment.`);
+          if (forceReset && admins.length === 1) {
+            await c.query(
+              "UPDATE admin_users SET username = $1, password_hash = $2 WHERE id = $3",
+              [adminUser, hash, admins[0].id]
+            );
+            console.log(`Administrator credentials synced from environment as "${adminUser}".`);
+          } else {
+            await c.query(
+              "INSERT INTO admin_users (username, password_hash, role) VALUES ($1,$2,'Administrator')",
+              [adminUser, hash]
+            );
+            console.log(`Administrator "${adminUser}" created from environment.`);
+          }
         } else {
           console.log(`Administrator "${adminUser}" credentials synced from environment.`);
         }
