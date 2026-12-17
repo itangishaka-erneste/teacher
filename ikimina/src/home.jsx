@@ -30,6 +30,8 @@ const RWF_PER_USD = 1380;
 const SUPPORT_EMAIL = "lendat2006@gmail.com";
 const SUPPORT_PHONE = "+250788143000";
 const EXPENSE_CATEGORIES = ["Guhemba", "Gutwerera", "Gutabara", "Bank charges"];
+const MIN_FINANCIAL_YEAR = 2025;
+const isFinancialYear = (year) => Number.isInteger(Number(year)) && Number(year) >= MIN_FINANCIAL_YEAR && Number(year) <= 9999;
 
 const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
 const setToken = (v) => { try { localStorage.setItem(TOKEN_KEY, v); } catch { /* ignore */ } };
@@ -1792,80 +1794,125 @@ function AdminExpenses({ calc, data, run, notify }) {
   );
 }
 
-function AdminPenalties({ data, notify }) {
-  const [types, setTypes] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("dba_penalty_types") || '["Late arrival","Late savings","Savings penalty","Interest charge","Other"]'); }
-    catch { return ["Late arrival", "Late savings", "Savings penalty", "Interest charge", "Other"]; }
-  });
-  const [records, setRecords] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("dba_penalty_records") || "[]"); }
-    catch { return []; }
-  });
-  const [newType, setNewType] = useState("");
+function AdminPenalties({ data, run, notify, selectedYear }) {
   const [form, setForm] = useState({ memberId: "", type: "Late arrival", amount: "", date: today(), note: "" });
   const set = (key) => (e) => setForm((current) => ({ ...current, [key]: e.target.value }));
-  const persist = (key, value) => {
-    try { localStorage.setItem(key, JSON.stringify(value)); }
-    catch { notify("Unable to save demo data in browser storage.", "error"); }
-  };
-  const addType = (e) => {
-    e.preventDefault();
-    const name = newType.trim();
-    if (!name) return;
-    if (types.some((item) => item.toLowerCase() === name.toLowerCase())) return notify("This charge type already exists.", "error");
-    const next = [...types, name];
-    setTypes(next); persist("dba_penalty_types", next);
-    setForm((current) => ({ ...current, type: name }));
-    setNewType("");
-  };
-  const charge = (e) => {
+  const charge = async (e) => {
     e.preventDefault();
     const member = data.members.find((item) => Number(item.id) === Number(form.memberId));
     const amount = Number(form.amount);
-    if (!member || !(amount > 0)) return notify("Select a member and enter a valid amount.", "error");
-    const next = [{ id: `${Date.now()}-${Math.random()}`, memberId: member.id, type: form.type, amount, date: form.date, note: form.note.trim() }, ...records];
-    setRecords(next); persist("dba_penalty_records", next);
+    if (!member || !(amount > 0)) return notify("Select a member and enter a valid penalty amount.", "error");
+    const result = await run(() => api("/admin/penalties", {
+      method: "POST",
+      body: { memberId: member.id, type: form.type, amount, date: form.date, note: form.note },
+    }));
+    if (!result) return;
     setForm((current) => ({ ...current, memberId: "", amount: "", note: "" }));
-    notify(`Front-end demo charge of ${money(amount)} recorded for ${member.fullName}.`);
+    notify(`${money(amount)} penalty recorded for ${member.fullName}.`);
   };
-  const remove = (id) => {
-    const next = records.filter((record) => record.id !== id);
-    setRecords(next); persist("dba_penalty_records", next);
+  const remove = async (id) => {
+    if (!window.confirm("Remove this manually recorded penalty?")) return;
+    await run(() => api(`/admin/penalties/${id}`, { method: "DELETE" }));
   };
-  const interestTotal = sum(records.filter((record) => /interest/i.test(record.type)), (record) => record.amount);
+  const inYear = (date) => String(date || "").startsWith(String(selectedYear));
+  const savingsPenalties = data.savings
+    .filter((saving) => saving.penalty > 0 && inYear(saving.month))
+    .map((saving) => ({
+      id: `saving-${saving.id}`, memberId: saving.memberId, date: saving.paymentDate,
+      type: "Late savings penalty", note: `Contribution month ${saving.month}`,
+      amount: saving.penalty, removable: false,
+    }));
+  const manualPenalties = (data.penaltyCharges || [])
+    .filter((record) => inYear(record.date))
+    .map((record) => ({ ...record, id: `charge-${record.id}`, chargeId: record.id, removable: true }));
+  const interestRecords = data.repayments
+    .filter((repayment) => repayment.interestPaid > 0 && inYear(repayment.date))
+    .map((repayment) => {
+      const loan = data.loans.find((item) => Number(item.id) === Number(repayment.loanId));
+      return {
+        id: `interest-${repayment.id}`, memberId: loan?.memberId, date: repayment.date,
+        type: "Loan interest", note: "Interest paid with loan repayment",
+        amount: repayment.interestPaid, removable: false,
+      };
+    });
+  const records = [...savingsPenalties, ...manualPenalties, ...interestRecords]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const penaltyTotal = sum([...savingsPenalties, ...manualPenalties], (record) => record.amount);
+  const interestTotal = sum(interestRecords, (record) => record.amount);
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Demo charges" value={records.length} tone="orange" />
-        <Stat label="Total recorded" value={money(sum(records, (record) => record.amount))} tone="green" />
-        <Stat label="Interest charges" value={money(interestTotal)} tone="blue" />
+        <Stat label={`${selectedYear} penalties`} value={money(penaltyTotal)} tone="orange" />
+        <Stat label={`${selectedYear} loan interest`} value={money(interestTotal)} tone="blue" />
+        <Stat label="Backend records" value={records.length} tone="green" />
       </div>
-      <Card title="Charge a member">
+      <Card title="Record a penalty">
         <form onSubmit={charge} className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <MemberSelect label="Member" members={data.members} value={form.memberId} onChange={set("memberId")} required />
-          <Field as="select" label="Penalty / interest type" value={form.type} onChange={set("type")} required>{types.map((type) => <option key={type} value={type}>{type}</option>)}</Field>
+          <Field label="Penalty type" value={form.type} onChange={set("type")} required />
           <Field label="Amount (RWF)" type="number" min={1} step="1" value={form.amount} onChange={set("amount")} required />
           <Field label="Charge date" type="date" value={form.date} onChange={set("date")} required />
-          <Btn type="submit" variant="danger"><AlertCircle className="h-4 w-4" /> Record demo charge</Btn>
+          <Btn type="submit" variant="danger"><AlertCircle className="h-4 w-4" /> Save penalty</Btn>
           <div className="sm:col-span-2 xl:col-span-5"><Field label="Reason / note (optional)" value={form.note} onChange={set("note")} placeholder="e.g. Arrived late to the meeting" /></div>
         </form>
       </Card>
-      <Card title="Penalty type settings">
-        <form onSubmit={addType} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex-1"><Field label="Add a charge type" value={newType} onChange={(e) => setNewType(e.target.value)} placeholder="e.g. Missed meeting" required /></div>
-          <Btn type="submit" variant="light"><Plus className="h-4 w-4" /> Add type</Btn>
-        </form>
-        <div className="mt-4 flex flex-wrap gap-2">{types.map((type) => <span key={type} className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">{type}</span>)}</div>
-      </Card>
-      <Card title="Demo charge history">
+      <Card title={`${selectedYear} penalties and interest`}>
         <DataTable columns={[
           { label: "Date", key: "date" },
           { label: "Member", render: (record) => data.members.find((item) => Number(item.id) === Number(record.memberId))?.fullName || "Unknown" },
           { label: "Type", key: "type" },
           { label: "Reason", render: (record) => record.note || "—" },
           { label: "Amount", right: true, render: (record) => <strong>{money(record.amount)}</strong> },
-          { label: "Action", render: (record) => <Btn size="sm" variant="light" onClick={() => remove(record.id)}>Remove</Btn> },
-        ]} rows={records} empty="No demo charges recorded." />
+          { label: "Action", render: (record) => record.removable
+            ? <Btn size="sm" variant="light" onClick={() => remove(record.chargeId)}>Remove</Btn>
+            : <span className="text-xs text-slate-500">Saved transaction</span> },
+        ]} rows={records} empty={`No penalties or interest recorded for ${selectedYear}.`} />
+      </Card>
+    </div>
+  );
+}
+
+function AdminFinancialYear({ selectedYear }) {
+  const [summary, setSummary] = useState(null);
+  const [error, setError] = useState(null);
+  const loading = summary?.year !== selectedYear && error?.year !== selectedYear;
+
+  useEffect(() => {
+    let active = true;
+    api(`/financial-year-summary?year=${selectedYear}`)
+      .then((result) => {
+        if (active) {
+          setSummary(result);
+          setError(null);
+        }
+      })
+      .catch((err) => { if (active) setError({ year: selectedYear, message: err.message }); });
+    return () => { active = false; };
+  }, [selectedYear]);
+
+  const totals = summary?.totals;
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-slate-600">
+        Annual activity is shown for {selectedYear}; cumulative totals include records from 2025 through {selectedYear}.
+      </p>
+      {error?.year === selectedYear && <Note tone="orange">{error.message}</Note>}
+      {loading && <p role="status" className="text-sm text-slate-500">Loading financial year records...</p>}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label={`${selectedYear} savings`} value={money(totals?.yearSavings)} tone="green" />
+        <Stat label={`Cumulative savings since 2025`} value={money(totals?.cumulativeSavings)} tone="green" />
+        <Stat label={`${selectedYear} penalties`} value={money(totals?.yearPenalties)} tone="orange" />
+        <Stat label={`${selectedYear} interest collected`} value={money(totals?.yearInterest)} tone="blue" />
+      </div>
+      <Card title={`Member savings through ${selectedYear}`}>
+        <DataTable columns={[
+          { label: "Member", render: (row) => <><strong>{row.fullName}</strong><span className="block text-xs text-slate-500">{row.registrationNumber}</span></> },
+          { label: "Umugabane saved (year)", right: true, render: (row) => money(row.yearUmugabane) },
+          { label: "Umugabane cumulative", right: true, render: (row) => <strong>{money(row.cumulativeUmugabane)}</strong> },
+          { label: "Total savings cumulative", right: true, render: (row) => money(row.cumulativeSavings) },
+          { label: "Penalties cumulative", right: true, render: (row) => money(row.cumulativePenalties) },
+          { label: "Interest cumulative", right: true, render: (row) => money(row.cumulativeInterest) },
+        ]} rows={summary?.members || []} empty={loading ? "Loading records..." : "No members or financial records found."} />
       </Card>
     </div>
   );
@@ -2098,9 +2145,20 @@ function AdminUsers({ data, run, notify, showSecret }) {
 /* =====================================================================
    MEMBER PAGES
 ===================================================================== */
-function MemberHome({ calc, member, data, run, notify, setPage }) {
+function MemberHome({ calc, member, data, run, notify, setPage, selectedYear }) {
   const [pw, setPw] = useState({ currentPassword: "", newPassword: "", confirm: "" });
+  const [viewYear, setViewYear] = useState(String(selectedYear));
+  const [yearSummary, setYearSummary] = useState(null);
+  const [yearError, setYearError] = useState(null);
+  const yearLoading = isFinancialYear(viewYear)
+    && yearSummary?.year !== Number(viewYear)
+    && yearError?.year !== Number(viewYear);
   const timeline = calc.timeline(member.id);
+  const yearTimeline = timeline.filter((record) => record.month.startsWith(viewYear));
+  const yearSavings = data.savings.filter(
+    (saving) => Number(saving.memberId) === Number(member.id) && saving.month.startsWith(viewYear)
+  );
+  const memberYearSummary = yearSummary?.members?.[0];
   const month = thisMonth();
   const thisMonthSavings = sum(
     data.savings.filter((saving) => Number(saving.memberId) === Number(member.id) && saving.month === month),
@@ -2112,6 +2170,20 @@ function MemberHome({ calc, member, data, run, notify, setPage }) {
   );
   const monthlyGoal = calc.monthlySaving(member);
   const twelveMonthGoal = calc.twelveMonthSaving(member);
+
+  useEffect(() => {
+    if (!isFinancialYear(viewYear)) return;
+    let active = true;
+    api(`/financial-year-summary?year=${Number(viewYear)}`)
+      .then((result) => {
+        if (active) {
+          setYearSummary(result);
+          setYearError(null);
+        }
+      })
+      .catch((err) => { if (active) setYearError({ year: Number(viewYear), message: err.message }); });
+    return () => { active = false; };
+  }, [viewYear]);
 
   const changePw = async (e) => {
     e.preventDefault();
@@ -2151,6 +2223,30 @@ function MemberHome({ calc, member, data, run, notify, setPage }) {
         {cards.map(([l, v, tone]) => <Stat key={l} label={l} value={v} tone={tone} />)}
       </div>
 
+      <Card title="Financial year savings">
+        <div className="mb-5 grid gap-4 sm:grid-cols-[minmax(9rem,12rem)_1fr] sm:items-end">
+          <Field
+            label="View year"
+            type="number"
+            min={MIN_FINANCIAL_YEAR}
+            max="9999"
+            value={viewYear}
+            onChange={(event) => setViewYear(event.target.value)}
+          />
+          <p className="text-sm text-slate-600">
+            Cumulative totals include your saved records from 2025 through the selected year.
+          </p>
+        </div>
+        {yearError?.year === Number(viewYear) && <Note tone="orange">{yearError.message}</Note>}
+        {yearLoading && <p role="status" className="mb-4 text-sm text-slate-500">Loading your financial year...</p>}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat label={`${viewYear} Umugabane`} value={money(memberYearSummary?.yearUmugabane)} tone="blue" />
+          <Stat label={`Umugabane saved since 2025`} value={money(memberYearSummary?.cumulativeUmugabane)} tone="green" />
+          <Stat label={`Total savings since 2025`} value={money(memberYearSummary?.cumulativeSavings)} tone="green" />
+          <Stat label="Cumulative penalties / interest" value={money((memberYearSummary?.cumulativePenalties || 0) + (memberYearSummary?.cumulativeInterest || 0))} tone="orange" />
+        </div>
+      </Card>
+
       <Card title={`My progress · ${month}`}>
         <div className="grid gap-3 md:grid-cols-3">
           <ProgressRing
@@ -2179,7 +2275,7 @@ function MemberHome({ calc, member, data, run, notify, setPage }) {
       </div>
 
       <Card title="My savings transactions">
-        <p className="mb-4 text-sm text-slate-500">Each payment is listed with its date, time, savings amount, any late fee, and the total received.</p>
+        <p className="mb-4 text-sm text-slate-500">Payments recorded in {viewYear}, including date, savings amount, any late fee, and total received.</p>
         <DataTable
           columns={[
             { label: "Date / time", render: (s) => `${s.paymentDate}${s.paymentTime ? ` · ${s.paymentTime}` : ""}` },
@@ -2188,12 +2284,12 @@ function MemberHome({ calc, member, data, run, notify, setPage }) {
             { label: "Late fee", right: true, render: (s) => money(s.penalty) },
             { label: "Total received", right: true, render: (s) => <strong>{money(s.totalReceived)}</strong> },
           ]}
-          rows={data.savings}
-          empty="No savings payments have been recorded yet."
+          rows={yearSavings}
+          empty={`No savings payments have been recorded for ${viewYear}.`}
         />
       </Card>
 
-      <Card title="My monthly records">
+      <Card title={`My monthly records · ${viewYear}`}>
         <DataTable
           columns={[
             { label: "Month", key: "month" },
@@ -2202,8 +2298,8 @@ function MemberHome({ calc, member, data, run, notify, setPage }) {
             { label: "Penalties", right: true, render: (r) => money(r.pen) },
             { label: "Cumulative", right: true, render: (r) => <strong>{money(r.cumulative)}</strong> },
           ]}
-          rows={timeline.map((r) => ({ ...r, id: r.month }))}
-          empty="No monthly contribution records yet."
+          rows={yearTimeline.map((r) => ({ ...r, id: r.month }))}
+          empty={`No monthly contribution records for ${viewYear}.`}
         />
       </Card>
 
@@ -2459,6 +2555,7 @@ function AdminMessages({ data, calc, run, notify }) {
 ===================================================================== */
 const ADMIN_NAV = [
   { id: "dashboard", label: "Dashboard", icon: HomeIcon, View: AdminDashboard },
+  { id: "financialYear", label: "Financial year", icon: Calculator, View: AdminFinancialYear },
   { id: "members", label: "Members", icon: Users, View: AdminMembers },
   { id: "savings", label: "Savings", icon: Wallet, View: AdminSavings },
   { id: "penalties", label: "Penalties & interest", icon: AlertCircle, View: AdminPenalties },
@@ -2478,18 +2575,28 @@ const MEMBER_NAV = [
   { id: "memberRegistration", label: "Kwiyandikisha / Profile", icon: UserPlus, View: MemberProfile },
 ];
 
-function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, notify, showSecret, lang }) {
+function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, notify, showSecret, lang, financialYear, onFinancialYearChange }) {
   const isAdmin = user.role === "Administrator";
   const nav = isAdmin ? ADMIN_NAV : MEMBER_NAV;
   const active = nav.find((n) => n.id === page) || nav[0];
   const View = active.View;
   const ActiveIcon = active.icon;
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [yearDraft, setYearDraft] = useState(String(financialYear));
+  const saveFinancialYear = () => {
+    if (!isFinancialYear(yearDraft)) {
+      setYearDraft(String(financialYear));
+      notify("Financial year must be 2025 or later.", "error");
+      return;
+    }
+    if (Number(yearDraft) !== financialYear) onFinancialYearChange(Number(yearDraft));
+  };
   const descriptions = {
     dashboard: "Overview and recent activity",
+    financialYear: "Yearly and cumulative member savings",
     members: "Member accounts and records",
     savings: "Record and review contributions",
-    penalties: "Manage demo penalty types and charges",
+    penalties: "Review saved penalties and loan interest",
     messages: "Read member questions",
     ingoboka: "Solidarity fund activity",
     loans: "Applications and loan balances",
@@ -2573,12 +2680,29 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
               <span className="text-xs font-bold uppercase tracking-wide text-[#80620f]">{user.role} workspace</span>
               <h1 className="text-2xl font-bold text-slate-900">{active.label}</h1>
             </div>
-            <span className="bg-[#fff9e8] px-3 py-1.5 text-xs font-bold text-[#735708]">{lang === "en" ? "English" : "Kinyarwanda"}</span>
+            <div className="flex flex-wrap items-end gap-3">
+              {isAdmin && (
+                <Field
+                  label="Financial year"
+                  type="number"
+                  min={MIN_FINANCIAL_YEAR}
+                  max="9999"
+                  value={yearDraft}
+                  onChange={(event) => setYearDraft(event.target.value)}
+                  onBlur={saveFinancialYear}
+                  onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); saveFinancialYear(); } }}
+                  className="w-28"
+                  aria-label="Financial year"
+                />
+              )}
+              <span className="bg-[#fff9e8] px-3 py-1.5 text-xs font-bold text-[#735708]">{lang === "en" ? "English" : "Kinyarwanda"}</span>
+            </div>
           </div>
           {!isAdmin && !member ? (
             <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Your member record could not be found. Please sign in again.</p>
           ) : (
-            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} setPage={setPage} />
+            <View data={data} calc={calc} member={member} run={run} notify={notify} showSecret={showSecret} setPage={setPage}
+              selectedYear={financialYear} financialYear={financialYear} />
           )}
         </section>
       </div>
@@ -2589,7 +2713,7 @@ function Workspace({ user, member, data, calc, page, setPage, setMenuOpen, run, 
 /* =====================================================================
    ROOT
 ===================================================================== */
-const EMPTY = { adminUsers: [], members: [], savings: [], ingoboka: [], loans: [], repayments: [], expenses: [], supportThreads: [] };
+const EMPTY = { adminUsers: [], members: [], savings: [], ingoboka: [], loans: [], repayments: [], expenses: [], penaltyCharges: [], supportThreads: [] };
 
 export default function Home() {
   const [lang, setLang] = useState("en");
@@ -2597,6 +2721,7 @@ export default function Home() {
 
   const [user, setUser] = useState(null);
   const [data, setData] = useState(EMPTY);
+  const [financialYear, setFinancialYear] = useState(MIN_FINANCIAL_YEAR);
   const [booting, setBooting] = useState(!!getToken() || new URLSearchParams(window.location.hash.slice(1)).has("google_token"));
   const [page, setPage] = useState("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -2624,6 +2749,7 @@ export default function Home() {
     const res = await api("/bootstrap");
     setUser(res.user);
     setData(res.data);
+    setFinancialYear(Number(res.financialYear) || MIN_FINANCIAL_YEAR);
     return res;
   }, []);
 
@@ -2680,6 +2806,14 @@ export default function Home() {
     }
   }, [refresh, logout, notify]);
 
+  const updateFinancialYear = useCallback(async (year) => {
+    const result = await run(() => api("/admin/financial-year", { method: "PUT", body: { year } }));
+    if (result) {
+      setFinancialYear(result.year);
+      notify(`Financial year changed to ${result.year}.`);
+    }
+  }, [run, notify]);
+
   const calc = useMemo(() => makeCalc(data), [data]);
   const member = user?.role === "Member" ? calc.memberById(user.memberId) : null;
 
@@ -2726,7 +2860,8 @@ export default function Home() {
         <Landing t={t} openAuth={setAuthModal} />
       ) : (
         <Workspace user={user} member={member} data={data} calc={calc} page={page} setPage={setPage}
-          menuOpen={menuOpen} setMenuOpen={setMenuOpen} run={run} notify={notify} showSecret={setSecret} lang={lang} />
+          menuOpen={menuOpen} setMenuOpen={setMenuOpen} run={run} notify={notify} showSecret={setSecret} lang={lang}
+          financialYear={financialYear} onFinancialYearChange={updateFinancialYear} />
       )}
 
       {!user && <Footer t={t} />}

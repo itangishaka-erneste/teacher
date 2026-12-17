@@ -223,6 +223,36 @@ const mapExpense = (r) => ({
   description: r.description || "",
   recordedBy: r.recorded_by || "",
 });
+const mapPenaltyCharge = (r) => ({
+  id: r.id,
+  memberId: r.member_id,
+  type: r.type,
+  amount: r.amount,
+  date: r.charge_date,
+  note: r.note || "",
+  recordedBy: r.recorded_by || "",
+});
+const mapFinancialYearSummary = (r) => ({
+  memberId: r.member_id,
+  fullName: r.full_name,
+  registrationNumber: r.registration_number,
+  yearUmugabane: Number(r.year_umugabane) || 0,
+  cumulativeUmugabane: Number(r.cumulative_umugabane) || 0,
+  yearUbwizigame: Number(r.year_ubwizigame) || 0,
+  cumulativeUbwizigame: Number(r.cumulative_ubwizigame) || 0,
+  yearSavings: Number(r.year_savings) || 0,
+  cumulativeSavings: Number(r.cumulative_savings) || 0,
+  yearPenalties: Number(r.year_penalties) || 0,
+  cumulativePenalties: Number(r.cumulative_penalties) || 0,
+  yearInterest: Number(r.year_interest) || 0,
+  cumulativeInterest: Number(r.cumulative_interest) || 0,
+});
+const financialYearValue = async () => {
+  const { rows } = await pool.query(
+    "SELECT value FROM dba_admin_settings WHERE key = 'financial_year'"
+  );
+  return rows[0] ? int(rows[0].value, "Financial year", { min: 2025, max: 9999 }) : 2025;
+};
 
 // ---------- loan capacity ----------
 async function loanCapacity(c, memberId) {
@@ -346,6 +376,16 @@ CREATE TABLE IF NOT EXISTS expenses (
   amount BIGINT NOT NULL,
   expense_date DATE NOT NULL,
   description TEXT DEFAULT '',
+  recorded_by TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS penalty_charges (
+  id SERIAL PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  amount BIGINT NOT NULL,
+  charge_date DATE NOT NULL,
+  note TEXT DEFAULT '',
   recorded_by TEXT DEFAULT ''
 );
 
@@ -579,8 +619,9 @@ r.post("/auth/register", authLimiter, h(async (req, res) => {
 // BOOTSTRAP
 // =====================================================
 r.get("/bootstrap", auth(), h(async (req, res) => {
+  const financialYear = await financialYearValue();
   if (req.user.role === "Administrator") {
-    const [admins, members, savings, ing, loans, reps, exps, supportThreads] = await Promise.all([
+    const [admins, members, savings, ing, loans, reps, exps, penalties, supportThreads] = await Promise.all([
       pool.query("SELECT id, username, role FROM admin_users ORDER BY id"),
       pool.query(`SELECT ${MEMBER_COLS} FROM members ORDER BY id`),
       pool.query("SELECT * FROM savings ORDER BY payment_date DESC, id DESC"),
@@ -588,12 +629,14 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
       pool.query("SELECT * FROM loans ORDER BY id DESC"),
       pool.query("SELECT * FROM repayments ORDER BY payment_date DESC, id DESC"),
       pool.query("SELECT * FROM expenses ORDER BY expense_date DESC, id DESC"),
+      pool.query("SELECT * FROM penalty_charges ORDER BY charge_date DESC, id DESC"),
       loadSupportThreads(),
     ]);
     const me = admins.rows.find((a) => a.id === req.user.sub);
     if (!me) throw new HttpError(401, "Account no longer exists.");
     return res.json({
       user: { role: "Administrator", username: me.username },
+      financialYear,
       data: {
         adminUsers: admins.rows.map((a) => ({ id: a.id, username: a.username, role: a.role })),
         members: members.rows.map((x) => mapMember(x)),
@@ -602,6 +645,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
         loans: loans.rows.map(mapLoan),
         repayments: reps.rows.map(mapRepayment),
         expenses: exps.rows.map(mapExpense),
+        penaltyCharges: penalties.rows.map(mapPenaltyCharge),
         supportThreads,
       },
     });
@@ -610,7 +654,7 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
   const mid = req.user.sub;
   const me = await pool.query(`SELECT ${MEMBER_COLS}, passport_photo FROM members WHERE id = $1`, [mid]);
   if (!me.rows[0]) throw new HttpError(401, "Account no longer exists.");
-  const [savings, ing, loans, reps, supportThreads] = await Promise.all([
+  const [savings, ing, loans, reps, penalties, supportThreads] = await Promise.all([
     pool.query("SELECT * FROM savings WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
     pool.query("SELECT * FROM ingoboka WHERE member_id = $1 ORDER BY payment_date DESC, id DESC", [mid]),
     pool.query("SELECT * FROM loans WHERE member_id = $1 ORDER BY id DESC", [mid]),
@@ -619,11 +663,13 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
         WHERE l.member_id = $1 ORDER BY rp.payment_date DESC, rp.id DESC`,
       [mid]
     ),
+    pool.query("SELECT * FROM penalty_charges WHERE member_id = $1 ORDER BY charge_date DESC, id DESC", [mid]),
     loadSupportThreads(mid),
   ]);
   const member = mapMember(me.rows[0], me.rows[0].passport_photo || "");
   res.json({
     user: { role: "Member", memberId: member.id, fullName: member.fullName },
+    financialYear,
     data: {
       adminUsers: [],
       members: [member],
@@ -632,9 +678,102 @@ r.get("/bootstrap", auth(), h(async (req, res) => {
       loans: loans.rows.map(mapLoan),
       repayments: reps.rows.map(mapRepayment),
       expenses: [],
+      penaltyCharges: penalties.rows.map(mapPenaltyCharge),
       supportThreads,
     },
   });
+}));
+
+// =====================================================
+// FINANCIAL YEAR
+// =====================================================
+r.put("/admin/financial-year", auth("Administrator"), h(async (req, res) => {
+  const year = int(req.body.year, "Financial year", { min: 2025, max: 9999 });
+  await pool.query(
+    `INSERT INTO dba_admin_settings (key, value) VALUES ('financial_year', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [String(year)]
+  );
+  res.json({ year });
+}));
+
+r.get("/financial-year-summary", auth("Administrator", "Member"), h(async (req, res) => {
+  const year = int(req.query.year, "Financial year", { min: 2025, max: 9999 });
+  const memberOnly = req.user.role === "Member";
+  const { rows } = await pool.query(
+    `WITH period_savings AS (
+       SELECT member_id,
+         COALESCE(SUM(umugabane * $1::bigint) FILTER (WHERE month >= $2 AND month < $3), 0) AS year_umugabane,
+         COALESCE(SUM(umugabane * $1::bigint), 0) AS cumulative_umugabane,
+         COALESCE(SUM(ubwizigame * $1::bigint) FILTER (WHERE month >= $2 AND month < $3), 0) AS year_ubwizigame,
+         COALESCE(SUM(ubwizigame * $1::bigint), 0) AS cumulative_ubwizigame,
+         COALESCE(SUM(normal_saving) FILTER (WHERE month >= $2 AND month < $3), 0) AS year_savings,
+         COALESCE(SUM(normal_saving), 0) AS cumulative_savings,
+         COALESCE(SUM(penalty) FILTER (WHERE month >= $2 AND month < $3), 0) AS year_savings_penalties,
+         COALESCE(SUM(penalty), 0) AS cumulative_savings_penalties
+       FROM savings
+       WHERE month >= '2025-01' AND month < $3
+       GROUP BY member_id
+     ),
+     period_charges AS (
+       SELECT member_id,
+         COALESCE(SUM(amount) FILTER (WHERE charge_date >= make_date($4, 1, 1)
+           AND charge_date < make_date($4 + 1, 1, 1)), 0) AS year_penalties,
+         COALESCE(SUM(amount), 0) AS cumulative_penalties
+       FROM penalty_charges
+       WHERE charge_date >= DATE '2025-01-01' AND charge_date < make_date($4 + 1, 1, 1)
+       GROUP BY member_id
+     ),
+     period_interest AS (
+       SELECT l.member_id,
+         COALESCE(SUM(r.interest_paid) FILTER (WHERE r.payment_date >= make_date($4, 1, 1)
+           AND r.payment_date < make_date($4 + 1, 1, 1)), 0) AS year_interest,
+         COALESCE(SUM(r.interest_paid), 0) AS cumulative_interest
+       FROM repayments r
+       JOIN loans l ON l.id = r.loan_id
+       WHERE r.payment_date >= DATE '2025-01-01' AND r.payment_date < make_date($4 + 1, 1, 1)
+       GROUP BY l.member_id
+     )
+     SELECT m.id AS member_id, m.full_name, m.registration_number,
+       COALESCE(s.year_umugabane, 0) AS year_umugabane,
+       COALESCE(s.cumulative_umugabane, 0) AS cumulative_umugabane,
+       COALESCE(s.year_ubwizigame, 0) AS year_ubwizigame,
+       COALESCE(s.cumulative_ubwizigame, 0) AS cumulative_ubwizigame,
+       COALESCE(s.year_savings, 0) AS year_savings,
+       COALESCE(s.cumulative_savings, 0) AS cumulative_savings,
+       COALESCE(s.year_savings_penalties, 0) + COALESCE(c.year_penalties, 0) AS year_penalties,
+       COALESCE(s.cumulative_savings_penalties, 0) + COALESCE(c.cumulative_penalties, 0) AS cumulative_penalties,
+       COALESCE(i.year_interest, 0) AS year_interest,
+       COALESCE(i.cumulative_interest, 0) AS cumulative_interest
+     FROM members m
+     LEFT JOIN period_savings s ON s.member_id = m.id
+     LEFT JOIN period_charges c ON c.member_id = m.id
+     LEFT JOIN period_interest i ON i.member_id = m.id
+     WHERE ($5::boolean = false OR m.id = $6)
+     ORDER BY m.full_name, m.id`,
+    [
+      UMUGABANE_VALUE,
+      `${year}-01`,
+      `${year + 1}-01`,
+      year,
+      memberOnly,
+      memberOnly ? req.user.sub : null,
+    ]
+  );
+  const members = rows.map(mapFinancialYearSummary);
+  const totals = members.reduce((out, member) => {
+    for (const key of [
+      "yearUmugabane", "cumulativeUmugabane", "yearUbwizigame", "cumulativeUbwizigame",
+      "yearSavings", "cumulativeSavings", "yearPenalties", "cumulativePenalties",
+      "yearInterest", "cumulativeInterest",
+    ]) out[key] += member[key];
+    return out;
+  }, {
+    yearUmugabane: 0, cumulativeUmugabane: 0, yearUbwizigame: 0, cumulativeUbwizigame: 0,
+    yearSavings: 0, cumulativeSavings: 0, yearPenalties: 0, cumulativePenalties: 0,
+    yearInterest: 0, cumulativeInterest: 0,
+  });
+  res.json({ year, cumulativeFrom: 2025, members, totals });
 }));
 
 // =====================================================
@@ -723,6 +862,27 @@ r.post("/savings", auth("Administrator"), h(async (req, res) => {
     [memberId, month, paymentDate, paymentTime, m.umugabane, m.ubwizigame, normal, penalty, normal + penalty]
   );
   res.status(201).json({ saving: mapSaving(rows[0]) });
+}));
+
+r.post("/admin/penalties", auth("Administrator"), h(async (req, res) => {
+  const memberId = int(req.body.memberId, "Member", { min: 1 });
+  const amount = int(req.body.amount, "Amount", { min: 1 });
+  const type = text(req.body.type, 80);
+  if (!type) throw new HttpError(400, "Choose a penalty type.");
+  if (!isDate(req.body.date)) throw new HttpError(400, "Penalty date is invalid.");
+  const { rows } = await pool.query(
+    `INSERT INTO penalty_charges (member_id, type, amount, charge_date, note, recorded_by)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [memberId, type, amount, req.body.date, text(req.body.note, 500), req.user.username || ""]
+  );
+  res.status(201).json({ penalty: mapPenaltyCharge(rows[0]) });
+}));
+
+r.delete("/admin/penalties/:id", auth("Administrator"), h(async (req, res) => {
+  const id = int(req.params.id, "Penalty", { min: 1 });
+  const result = await pool.query("DELETE FROM penalty_charges WHERE id = $1", [id]);
+  if (!result.rowCount) throw new HttpError(404, "Penalty not found.");
+  res.json({ ok: true });
 }));
 
 r.post("/ingoboka", auth("Administrator"), h(async (req, res) => {
@@ -858,11 +1018,12 @@ const BACKUP_TABLES = {
     "bank_account", "application_date", "approved_date", "status"],
   repayments: ["id", "loan_id", "principal_paid", "interest_paid", "payment_date"],
   expenses: ["id", "category", "amount", "expense_date", "description", "recorded_by"],
+  penalty_charges: ["id", "member_id", "type", "amount", "charge_date", "note", "recorded_by"],
   support_threads: ["id", "member_id", "subject", "status", "created_at", "updated_at"],
   support_messages: ["id", "thread_id", "sender_role", "message", "created_at"],
 };
 const JSON_COLS = new Set(["address", "next_of_kin"]);
-const TABLE_ORDER = ["members", "savings", "ingoboka", "loans", "repayments", "expenses", "support_threads", "support_messages"];
+const TABLE_ORDER = ["members", "savings", "ingoboka", "loans", "repayments", "expenses", "penalty_charges", "support_threads", "support_messages"];
 
 r.get("/admin/backup", auth("Administrator"), h(async (req, res) => {
   const tables = {};
@@ -870,21 +1031,22 @@ r.get("/admin/backup", auth("Administrator"), h(async (req, res) => {
     const out = await pool.query(`SELECT ${BACKUP_TABLES[t].join(", ")} FROM ${t} ORDER BY id`);
     tables[t] = out.rows;
   }
-  res.json({ app: "dba-tontine", version: 3, exportedAt: new Date().toISOString(), tables });
+  res.json({ app: "dba-tontine", version: 4, exportedAt: new Date().toISOString(), tables });
 }));
 
 r.post("/admin/restore", auth("Administrator"), h(async (req, res) => {
   const b = req.body;
   if (!b || b.app !== "dba-tontine" || !b.tables)
     throw new HttpError(400, "This is not a valid DBA backup file.");
-  for (const t of TABLE_ORDER.filter((table) => !["support_threads", "support_messages"].includes(table)))
+  for (const t of TABLE_ORDER.filter((table) => !["penalty_charges", "support_threads", "support_messages"].includes(table)))
     if (!Array.isArray(b.tables[t])) throw new HttpError(400, `Backup is missing the "${t}" table.`);
   const backupTables = {
     ...b.tables,
+    penalty_charges: b.tables.penalty_charges || [],
     support_threads: b.tables.support_threads || [],
     support_messages: b.tables.support_messages || [],
   };
-  for (const t of ["support_threads", "support_messages"])
+  for (const t of ["penalty_charges", "support_threads", "support_messages"])
     if (!Array.isArray(backupTables[t])) throw new HttpError(400, `Backup "${t}" data must be an array.`);
 
   try {
